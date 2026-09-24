@@ -72,6 +72,9 @@ class WindowEventProcessor(
     @Volatile // 保证多线程可见性
     private var currentLaunchCold = true // 本次进入该应用是否为冷启动（§5.38 B2：热启动拉长 OCR 节流）
 
+    /** 静默路径采样时间表：包名 → 上次采样日志时间（§5.40 C2）。 */
+    private val silentLogAt = ConcurrentHashMap<String, Long>() // 包名 → 上次静默日志时间
+
     /** 包名 → 应用名缓存（PackageManager 查询不便宜，跳过成功才查一次）。 */
     private val appLabelCache = ConcurrentHashMap<String, String>() // 应用名缓存
 
@@ -109,6 +112,11 @@ class WindowEventProcessor(
          * 但仍保留窗口内至少一次兜底（不牺牲"热启动也可能弹广告"的场景，如哔哩哔哩）。
          */
         private const val COLD_LAUNCH_THRESHOLD_MS = 3 * 60 * 1000L  // 3 分钟
+        /**
+         * 静默路径采样日志间隔（毫秒，§5.40 C2）：无候选规则/窗口外丢弃等完全静默的 return 点，
+         * 按包名采样输出 debug 日志（同一包名 30 秒最多一条），消除"为什么没处理"的观测盲区又不膨胀日志。
+         */
+        private const val SILENT_LOG_INTERVAL_MS = 30_000L  // 静默日志采样间隔
 
         /** 系统 UI/核心包名前缀：这些界面永不参与"跳广告"，硬排除防误点（不依赖可变白名单）。 */
         private val SYSTEM_UI_PREFIXES = setOf(  // 系统界面包名前缀集合
@@ -195,6 +203,20 @@ class WindowEventProcessor(
         }
     }
 
+    /**
+     * 静默路径采样日志（§5.40 C2）：无候选规则、窗口外丢弃等完全静默的 return 点，
+     * 按包名 30 秒采样输出一条 debug 日志——消除"为什么没处理"的观测盲区，又不刷屏。
+     *
+     * @param pkg 目标包名（采样键）
+     * @param msg 静默原因描述（不含包名，方法内统一拼接）
+     */
+    private fun logSilent(pkg: String, msg: String) { // 采样日志方法
+        val now = System.currentTimeMillis() // 当前时间
+        if (now - (silentLogAt[pkg] ?: 0L) < SILENT_LOG_INTERVAL_MS) return // 采样窗口内静默跳过
+        silentLogAt[pkg] = now // 更新该包名采样时间
+        Logger.d("$msg($pkg)") // 输出 debug 日志
+    }
+
     private suspend fun processEvent(pkgRaw: String?, cls: String?): List<Rule>? { // 内部：实际处理逻辑，返回待 OCR 候选（null=无需 OCR）
         val pkg = pkgRaw ?: return null // 取事件来源包名，无则返回
         // 绝不处理本应用自身窗口：否则通用兜底规则会匹配到小狐自己界面上的"跳过/关闭/关闭服务"等文字，
@@ -229,7 +251,10 @@ class WindowEventProcessor(
             Logger.d("切换到 $pkg") // 记录切换
         }
         val candidates = engine.candidates(pkg, cls, now) // 取出候选规则
-        if (candidates.isEmpty()) return null // 无候选直接返回
+        if (candidates.isEmpty()) { // 无候选（该应用无任何可用规则）
+            logSilent(pkg, "无候选规则") // §5.40 C2：采样记录静默路径
+            return null // 无候选直接返回
+        }
         // 注意（§5.36）：此处不再把"存在专属规则"直接标记为"未跳过"——热启动无广告/广告未填充时
         // 同样有专属规则，却从未做过任何匹配尝试，提前标记会让"应用打开记录"出现大量
         // "有广告没跳过"的假象误导用户。改为在下方节点匹配/OCR 真实执行后仍未命中时才标记。
@@ -238,8 +263,11 @@ class WindowEventProcessor(
         // 避免在应用内页(淘宝"我的/订单"、京东首页等)把"关闭/已关闭/取消/×"等正常状态或功能文案误当广告点击。
         // 只有精确的 ID 规则(match.type==ID，直指特定广告控件)不受时间窗限制。
         val inSplashWindow = (now - pkgForegroundAt) <= SPLASH_WINDOW_MS && !skippedThisLaunch // 是否仍处于开屏窗口
-        val effective = candidates.filter { it.match.type == MatchType.ID || inSplashWindow } // 关键词规则仅开屏窗口内保留
-        if (effective.isEmpty()) return null // 过滤后无候选直接返回
+        val effective = candidates.filter { it.match.type == MatchType.ID || inSplashWindow } // 关键词规则仅开屏窗口保留
+        if (effective.isEmpty()) { // 过滤后无候选（窗口外/已跳过，关键词规则被收敛）
+            logSilent(pkg, "开屏窗口外丢弃关键词规则") // §5.40 C2：采样记录静默路径
+            return null // 过滤后无候选直接返回
+        }
 
         var root = service.rootInActiveWindow ?: run { // 取当前窗口根节点（var 便于错位重试时替换）
             Logger.d("rootInActiveWindow 为 null") // 记录 debug
@@ -282,6 +310,17 @@ class WindowEventProcessor(
             for (rule in nodeRules) { // 遍历候选规则（已按开屏窗口收敛通用规则）
                 val hit = matcher.match(root, rule) ?: continue // 在控件树中匹配，无命中跳过
                 Logger.i("命中规则 ${rule.id} (${rule.name})") // 记录命中
+                // §5.40 D1：执行前二次窗口校验——匹配期间（含错位重试最长 600ms）窗口可能已切走，
+                // 执行动作前核对 rootInActiveWindow 包名，防止把命中动作落到新窗口（跨窗口误点）。
+                // 与 §5.39 D1-lite（OCR 通道）对称；校验失败终止本轮（窗口已不属于目标应用，后续规则也不再执行）。
+                val fgRoot = service.rootInActiveWindow // 取当前活动窗口根节点
+                val fgPkg = fgRoot?.packageName?.toString() // 当前窗口真实包名
+                NodeUtils.safeRecycle(fgRoot) // 用完立即回收（只读包名，用完即弃）
+                if (fgPkg != pkg) { // 前台已切走
+                    Logger.d("命中 ${rule.id} 但前台已切走($pkg -> $fgPkg)，放弃执行") // 记录放弃原因
+                    NodeUtils.safeRecycle(hit) // 回收命中节点，避免泄漏
+                    return null // 终止本轮处理
+                }
                 // 先提取命中文本（节点稍后会被 recycle）
                 val matchedText = (hit.text ?: hit.contentDescription)?.toString() // 取命中文本/描述
                 try { // 保证 hit 在 finally 中被回收

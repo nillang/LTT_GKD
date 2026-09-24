@@ -86,6 +86,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         runCatching { initComponents() } // 初始化业务组件
             .onFailure { Logger.e("无障碍服务初始化失败，跳过功能暂不可用", it) } // 失败记录 error 日志
         registerScreenReceiver() // 注册屏幕亮起/解锁广播（息屏解锁后重新检测开屏广告）
+        ServiceWatchdog.cancelQuickCheck(this) // §5.40 E1：服务已连上，取消待执行的掉绑快速复核（避免无谓唤醒）
     }
 
     /**
@@ -249,6 +250,9 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         unregisterScreenReceiver() // 注销屏幕广播接收器，避免泄漏
         scope.cancel() // 取消服务作用域内所有协程
         Logger.i("无障碍服务已断开") // 记录日志
+        // §5.40 E1：掉绑后排程 30 秒快速复核——ColorOS 会杀缓存进程使动态广播接收器失效，
+        // WorkManager 任务可在进程死亡后重新拉起进程执行，是国产 ROM 上唯一可靠的延迟触发通道。
+        ServiceWatchdog.scheduleQuickCheck(this) // 排程掉绑快速复核（服务重连时自动取消）
         // 仅当系统设置中无障碍开关仍处于开启状态（说明是崩溃/异常断开而非用户主动关闭）时，
         // 才尝试唤起进程，配合系统对已启用无障碍服务的自动重启机制恢复。
         // 用户主动关闭时开关已从系统设置移除，此处不再弹出主界面打扰用户。

@@ -10,6 +10,8 @@ import android.provider.Settings // 导入 Settings，跳转无障碍设置页
 import androidx.core.app.NotificationCompat // 导入 NotificationCompat，构造通知
 import androidx.work.CoroutineWorker // 导入协程 Worker
 import androidx.work.ExistingPeriodicWorkPolicy // 导入周期任务复用策略
+import androidx.work.ExistingWorkPolicy // 导入一次性任务复用策略（快速复核，§5.40 E1）
+import androidx.work.OneTimeWorkRequestBuilder // 导入一次性任务构造器（快速复核，§5.40 E1）
 import androidx.work.PeriodicWorkRequestBuilder // 导入周期任务构造器
 import androidx.work.WorkManager // 导入 WorkManager 入口
 import androidx.work.WorkerParameters // 导入 Worker 参数
@@ -46,8 +48,14 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
 
     /** 唯一周期任务名。 */
     const val WORK_NAME = "service_watchdog" // 唯一任务名常量
+    /** 掉绑后快速复核任务名（§5.40 E1）。 */
+    const val QUICK_CHECK_NAME = "service_watchdog_quick" // 唯一快速复核任务名
     /** 恢复引导通知的固定 ID。 */
     private const val NOTIFY_ID = 2001 // 固定通知 ID 常量
+    /** 恢复通知最小重复间隔（毫秒，§5.40 E1）：亮屏也会触发检查，防频繁解锁重复打扰；周期 Worker 15 分钟不受影响。 */
+    private const val NOTIFY_MIN_INTERVAL_MS = 5 * 60 * 1000L // 5 分钟内只提醒一次
+    /** 上次发送恢复通知的时间戳（毫秒，§5.40 E1）。 */
+    @Volatile private var lastNotifyAt = 0L // 上次提醒时间（进程内去重）
 
     /**
      * 确保周期看门狗已排程（应用启动时调用）。
@@ -65,16 +73,63 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
     }
 
     /**
+     * 排程掉绑后的快速复核（§5.40 E1）。
+     *
+     * 实测 ColorOS 在无障碍服务掉绑后几十秒内杀死缓存进程，进程级动态广播接收器
+     * （亮屏触发器）随之失效——SCREEN_ON 派发记录中已无本应用接收器。WorkManager
+     * 持久化任务可在进程死亡后重新拉起进程执行，是国产 ROM 上唯一可靠的延迟触发通道：
+     * 掉绑后约 30 秒复核一次，仍未恢复则立即提醒（不必等 15 分钟周期）。
+     *
+     * @param context 上下文
+     * @param delayMs 延迟毫秒数（默认 30 秒，躲开掉绑瞬间的系统抖动与自动重绑窗口）
+     */
+    fun scheduleQuickCheck(context: Context, delayMs: Long = 30_000L) { // 排程快速复核
+        runCatching { // 兜底：WorkManager 未初始化等场景静默跳过
+            val request = OneTimeWorkRequestBuilder<ServiceWatchdogWorker>() // 一次性任务
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS) // 延迟执行
+                .build() // 构建请求
+            WorkManager.getInstance(context).enqueueUniqueWork( // 排程唯一一次性任务
+                QUICK_CHECK_NAME, ExistingWorkPolicy.REPLACE, request // REPLACE：重复掉绑覆盖旧任务
+            )
+        }.onFailure { Logger.w("看门狗快速复核排程失败（可能 WorkManager 未初始化）", it) } // 失败记日志
+    }
+
+    /** 取消待执行的快速复核（服务重新连上时调用，避免无谓唤醒进程）。 */
+    fun cancelQuickCheck(context: Context) { // 取消快速复核
+        runCatching { WorkManager.getInstance(context).cancelUniqueWork(QUICK_CHECK_NAME) } // 取消唯一任务
+            .onFailure { Logger.d("看门狗快速复核取消失败", it) } // 失败记 debug
+    }
+
+    /**
      * 执行一次掉绑检查，确认掉绑则发送恢复引导通知。
      * 全程兜底不抛异常，看门狗自身绝不干扰业务。
      */
     suspend fun checkOnce(ctx: Context) { // 检查入口（挂起，含宽限等待）
         runCatching { // 全程兜底
-            if (SkipAccessibilityService.instance != null) return // 服务在连，一切正常
-            if (isServiceBoundRuntime(ctx)) return // 运行时列表里仍在（OPPO 上该接口不可靠，仅作正向佐证）
+            if (SkipAccessibilityService.instance != null) { // 服务在连
+                Logger.d("看门狗检查：服务在连，无需提醒") // §5.40 C2 静默路径可观测
+                return // 一切正常
+            }
+            if (isServiceBoundRuntime(ctx)) { // 运行时列表仍含本服务（OPPO 接口可能不可靠）
+                Logger.d("看门狗检查：运行时列表仍含本服务，不提醒") // §5.40 C2 静默路径可观测
+                return // 正向佐证成立则不打扰
+            }
             delay(3_000L) // 宽限 3 秒：进程刚被拉起时服务绑定可能滞后，避免误报
-            if (SkipAccessibilityService.instance != null) return // 复确认：已连上则不打扰
-            if (isServiceBoundRuntime(ctx)) return // 复确认：运行时已恢复则不打扰
+            if (SkipAccessibilityService.instance != null) { // 宽限后已连上
+                Logger.d("看门狗检查：宽限后服务已连上，不提醒") // §5.40 C2 静默路径可观测
+                return // 已连上则不打扰
+            }
+            if (isServiceBoundRuntime(ctx)) { // 宽限后运行时已恢复
+                Logger.d("看门狗检查：宽限后运行时已恢复，不提醒") // §5.40 C2 静默路径可观测
+                return // 运行时已恢复则不打扰
+            }
+            // §5.40 E1：亮屏/解锁也触发检查，5 分钟内只提醒一次，防止频繁解锁重复打扰
+            val now = System.currentTimeMillis() // 当前时间
+            if (now - lastNotifyAt < NOTIFY_MIN_INTERVAL_MS) { // 间隔内已提醒过
+                Logger.d("看门狗检查：5 分钟内已提醒过，跳过") // §5.40 C2 静默路径可观测
+                return // 跳过本次通知
+            }
+            lastNotifyAt = now // 更新上次提醒时间
             Logger.w("看门狗：服务未运行（无论用户关闭或系统移除），发送恢复引导通知") // 记录掉绑事件
             sendRecoverNotification(ctx) // 发送引导通知
         }.onFailure { Logger.w("看门狗检查异常", it) } // 异常记录日志

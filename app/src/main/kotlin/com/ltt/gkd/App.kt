@@ -3,6 +3,10 @@ package com.ltt.gkd // 声明应用包名，与目录结构对应
 import android.app.Application // 导入 Application 基类，应用启动入口
 import android.app.NotificationChannel // 导入通知渠道类，Android O+ 必需
 import android.app.NotificationManager // 导入通知管理器，用于创建渠道
+import android.content.BroadcastReceiver // 导入 BroadcastReceiver，进程级亮屏看门狗触发器（§5.40 E1）
+import android.content.Context // 导入 Context，注册广播接收器
+import android.content.Intent // 导入 Intent，屏幕亮起/解锁广播 Action
+import android.content.IntentFilter // 导入 IntentFilter，构造广播过滤器
 import android.os.Build // 导入 Build 类，用于判断系统版本
 import android.os.Looper // 导入 Looper，用于判断是否主线程
 import com.ltt.gkd.data.app.WhitelistStore // 导入应用白名单存储
@@ -81,7 +85,43 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         appScope.launch { // 启动即检查一次（用户打开小狐即可发现服务未运行）
             ServiceWatchdog.checkOnce(this@App) // 复用周期任务的检查逻辑
         }
+        registerScreenWatchdogReceiver() // 注册进程级亮屏看门狗触发器（§5.40 E1：解锁时顺带检查掉绑）
         seedOfficialSource() // 播种官方规则源（首次启动自动添加默认订阅地址并同步）
+    }
+
+    /**
+     * 注册进程级屏幕亮起/解锁广播接收器（§5.40 E1）。
+     *
+     * 背景：15 分钟周期看门狗对 ColorOS 静默移除服务响应偏慢（服务被移除后最长 15 分钟才提醒）；
+     * 亮屏/解锁是最自然的"用户即将用手机"时机，顺带跑一次掉绑检查可把提醒提前到解锁瞬间。
+     *
+     * 为什么在 [App]（进程生命周期）注册而非无障碍服务内：服务自身的接收器随 onUnbind 注销，
+     * 而看门狗恰恰要覆盖"服务已死、进程还活着"的场景；SCREEN_ON/USER_PRESENT 为受保护广播，
+     * 只能动态注册。进程整体被杀时本接收器不存在，仍由 15 分钟周期 Worker 兜底。
+     */
+    private fun registerScreenWatchdogReceiver() { // 注册亮屏看门狗触发器
+        runCatching { // 全程兜底：注册失败不影响应用启动
+            val receiver = object : BroadcastReceiver() { // 匿名广播接收器（进程生命周期，不注销）
+                override fun onReceive(context: Context?, intent: Intent?) { // 收到广播回调
+                    val action = intent?.action ?: return // 取 action，空则返回
+                    if (action != Intent.ACTION_SCREEN_ON && action != Intent.ACTION_USER_PRESENT) return // 仅处理亮屏/解锁
+                    Logger.d("亮屏看门狗触发器收到广播：$action") // §5.40 E1 插桩：确认接收器是否真的触发
+                    appScope.launch { // 异步执行，不阻塞广播分发线程
+                        ServiceWatchdog.checkOnce(this@App) // 复用周期看门狗检查（内部自带 3s 宽限与全程兜底）
+                    }
+                }
+            }
+            val filter = IntentFilter().apply { // 构造广播过滤器
+                addAction(Intent.ACTION_SCREEN_ON) // 屏幕亮起
+                addAction(Intent.ACTION_USER_PRESENT) // 用户解锁完成
+            }
+            if (Build.VERSION.SDK_INT >= 33) { // Android 13+ 必须显式指定接收器导出标志
+                registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) // 系统广播，导出注册
+            } else { // 低版本
+                @Suppress("DEPRECATION") // 低版本旧签名
+                registerReceiver(receiver, filter) // 旧版双参注册
+            }
+        }.onFailure { Logger.w("注册亮屏看门狗接收器失败", it) } // 失败记录 warn，不影响启动
     }
 
     /**
