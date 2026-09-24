@@ -203,23 +203,29 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         val cls = event.className?.toString() // 同步取类名快照
         when (type) { // 按事件类型差异化处理（参考 GKD 扫描间隔，省电关键）
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> { // 窗口切换/弹窗：关键信号，立即处理不延迟
-                handleEvent(pkg, cls) // 立即异步处理
+                handleEvent(pkg, cls, fromWindowState = true) // 立即异步处理（窗口切换标记：§5.41 空闲重入判定）
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> { // 内容变化：高频事件，按包名节流
                 val now = System.currentTimeMillis() // 当前时间戳
                 if (now - (contentThrottleAt[pkg] ?: 0L) < CONTENT_THROTTLE_MS) return // 节流窗口内，忽略本次
                 contentThrottleAt[pkg] = now // 更新该包名上次处理时间
-                handleEvent(pkg, cls) // 异步处理
+                handleEvent(pkg, cls, fromWindowState = false) // 异步处理（内容变化不触发空闲重入）
             }
             // 其它事件类型（点击/触摸/通知等）不参与广告匹配，直接忽略以减少无谓唤醒
         }
     }
 
-    /** 内部：将事件快照交给处理器异步处理，异常兜底不干扰后续事件。 */
-    private fun handleEvent(pkg: String, cls: String?) { // 内部：异步处理事件
+    /**
+     * 内部：将事件快照交给处理器异步处理，异常兜底不干扰后续事件。
+     *
+     * @param pkg 事件包名快照
+     * @param cls 事件类名快照
+     * @param fromWindowState 是否由 TYPE_WINDOW_STATE_CHANGED 触发（§5.41 空闲重入只信任窗口切换事件）
+     */
+    private fun handleEvent(pkg: String, cls: String?, fromWindowState: Boolean) { // 内部：异步处理事件
         scope.launch { // 在服务作用域中异步处理
             try { // 兜底捕获处理异常
-                processor.handle(pkg, cls) // 传入快照处理
+                processor.handle(pkg, cls, fromWindowState) // 传入快照处理
             } catch (ce: CancellationException) { // 协程取消（如服务重绑时 scope.cancel）
                 throw ce // 属正常取消，向上重抛，不记为错误、不吞掉取消语义
             } catch (t: Throwable) { // 其它异常

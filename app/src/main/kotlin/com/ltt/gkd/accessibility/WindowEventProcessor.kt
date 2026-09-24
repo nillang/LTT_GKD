@@ -107,6 +107,13 @@ class WindowEventProcessor(
          */
         private const val RESCAN_DELAY_MS = 1200L  // 开屏复扫延迟
         /**
+         * 空闲重入阈值（毫秒，§5.41 事件驱动解锁重置）：应用在前台停留超过该时长后再次产生
+         * TYPE_WINDOW_STATE_CHANGED，大概率是"息屏/锁屏后回到前台"（Activity onResume），
+         * 视为重新进入前台并重置开屏窗口——替代在 ColorOS 上被广播管控 SKIPPED 的 §5.34 广播路线。
+         * 阈值取 30s：覆盖常见息屏时长，同时避免应用内正常操作流（<30s 的窗口变化）被误判。
+         */
+        private const val IDLE_REENTRY_MS = 30_000L  // 空闲重入判定阈值
+        /**
          * 冷启动判定阈值（毫秒）：该应用距上次前台打开超过此时长视为冷启动（§5.38 B2）。
          * 冷启动保留高频 OCR（2s 节流，命中优先）；热启动（频繁切换）拉长 OCR 节流以省电，
          * 但仍保留窗口内至少一次兜底（不牺牲"热启动也可能弹广告"的场景，如哔哩哔哩）。
@@ -134,9 +141,17 @@ class WindowEventProcessor(
             SYSTEM_UI_PREFIXES.any { pkg == it || pkg.startsWith("$it.") }  // 精确匹配或子包前缀
     }
 
-    suspend fun handle(pkg: String?, cls: String?) { // 入口：处理事件（接收同步快照，避免异步使用已被系统回收的 event）
+    /**
+     * 处理一次窗口事件（入口）。
+     *
+     * @param pkg 事件包名快照
+     * @param cls 事件类名快照
+     * @param fromWindowState 是否由 TYPE_WINDOW_STATE_CHANGED 触发（§5.41：空闲重入判定
+     *        只信任窗口切换事件——Activity onResume 必产生之；contentChanged 高频且不代表回前台）
+     */
+    suspend fun handle(pkg: String?, cls: String?, fromWindowState: Boolean = false) { // 入口：处理事件
         // 锁内：判断 + 控件树匹配，返回待 OCR 的候选（null 表示无需 OCR）
-        val ocrCandidates = lock.withLock { processEvent(pkg, cls) } // 加锁处理（锁内只做轻量判断与节点匹配）
+        val ocrCandidates = lock.withLock { processEvent(pkg, cls, fromWindowState) } // 加锁处理（锁内只做轻量判断与节点匹配）
         // §5.38：OCR（截图 + MLKit 识别，耗时可达 1-2 秒）移出事件锁执行，
         // 避免识别期间阻塞其它应用事件排队（对齐 GKD 三线程隔离：查询/动作与事件分发解耦）。
         // 锁外并发执行是安全的：matchAndClick 内部有 inFlight AtomicBoolean 去重 + 按包名节流。
@@ -217,7 +232,7 @@ class WindowEventProcessor(
         Logger.d("$msg($pkg)") // 输出 debug 日志
     }
 
-    private suspend fun processEvent(pkgRaw: String?, cls: String?): List<Rule>? { // 内部：实际处理逻辑，返回待 OCR 候选（null=无需 OCR）
+    private suspend fun processEvent(pkgRaw: String?, cls: String?, fromWindowState: Boolean): List<Rule>? { // 内部：实际处理逻辑，返回待 OCR 候选（null=无需 OCR）
         val pkg = pkgRaw ?: return null // 取事件来源包名，无则返回
         // 绝不处理本应用自身窗口：否则通用兜底规则会匹配到小狐自己界面上的"跳过/关闭/关闭服务"等文字，
         // 自动点击电源按钮（contentDescription="关闭服务"）→ 跳系统无障碍设置 → 返回后再次自点 → 无限跳转死循环。
@@ -238,7 +253,17 @@ class WindowEventProcessor(
         }
         // 应用切换时重置节流，并记录进入前台的时间（用于界定开屏窗口）
         val now = System.currentTimeMillis() // 当前时间戳
-        if (pkg != lastPkg) { // 包名变化代表切换应用
+        // §5.41 空闲重入（事件驱动解锁重置）：包名未变但前台停留超过 IDLE_REENTRY_MS 后再次
+        // 出现 TYPE_WINDOW_STATE_CHANGED（Activity onResume 必产生），大概率是息屏/锁屏后回到前台
+        // ——ColorOS 广播管控会 SKIPPED 掉 SCREEN_ON/USER_PRESENT（实测连前台服务进程也被跳过，
+        // 而同进程 LeakCanary 的 SCREEN_OFF 能正常投递，证明是 SCREEN_ON 定向筛选），§5.34 广播
+        // 路线在此类 ROM 上不可用，故改由事件流自身判定。只信任窗口切换事件，contentChanged 不触发
+        //（高频且不代表回前台）；复扫（§5.37）也不触发（复扫仅在开屏窗口内排程，不会满足空闲条件）。
+        val isIdleReentry = pkg == lastPkg && fromWindowState && (now - pkgForegroundAt) > IDLE_REENTRY_MS // 是否空闲重入
+        if (pkg != lastPkg || isIdleReentry) { // 包名变化或空闲重入，均视为（重新）进入前台
+            if (isIdleReentry) { // 空闲重入：显式记录（验证解锁重置是否生效的关键观测点）
+                Logger.i("前台停留 ${(now - pkgForegroundAt) / 1000}s 后重入 $pkg，重置开屏检测（§5.41）") // 记录重入
+            }
             engine.resetThrottle() // 重置规则引擎节流
             ocr.resetThrottle() // 重置 OCR 按包名节流，避免冷启动被历史时间戳误拦
             // 冷启动判定（§5.38 B2）：须在 onOpened 落库前读取"上一次打开时间"（lastOpenAt 返回的即上一次）
