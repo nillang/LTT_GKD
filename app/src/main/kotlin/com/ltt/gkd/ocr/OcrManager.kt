@@ -15,6 +15,7 @@ import com.ltt.gkd.data.rule.MatchTarget // 导入 MatchTarget，匹配目标配
 import com.ltt.gkd.data.rule.MatchType // 导入 MatchType，匹配类型
 import com.ltt.gkd.data.rule.Rule // 导入 Rule，规则数据类
 import com.ltt.gkd.util.Logger // 导入 Logger，日志
+import com.ltt.gkd.util.NodeUtils // 导入 NodeUtils，安全回收无障碍节点（点击前核对前台用）
 import com.ltt.gkd.util.PatternUtils // 导入 PatternUtils，正则编译
 import kotlinx.coroutines.suspendCancellableCoroutine // 导入 suspendCancellableCoroutine，回调转挂起
 import kotlinx.coroutines.tasks.await // 导入 await，Task 转挂起
@@ -76,6 +77,10 @@ class OcrManager(
     private val ocrIntervalMs = 2000L // 同一应用两次 OCR 的最小间隔，避免高频截图耗电
     private val screenshotTimeoutMs = 2000L // 截图超时上限（§5.38 A1：个别 ROM takeScreenshot 不回调导致协程挂死）
     private val recognizeTimeoutMs = 3000L // 识别超时上限（§5.38 A1：MLKit 偶发卡住不返回）
+    // §5.39 B1：角部优先识别的裁剪比例——跳过按钮最常见于右上角，先裁小图识别更快更准，
+    // 未命中再回退全屏；比例取"右侧 25% 宽 × 顶部 35% 高"覆盖绝大多数角标位置
+    private val cornerWidthRatio = 0.25f // 角部宽度占全屏宽比例
+    private val cornerHeightRatio = 0.35f // 角部高度占全屏高比例
     // in-flight 去重：一次 OCR（截图+识别）未结束时跳过新请求，杜绝重叠 takeScreenshot
     private val inFlight = AtomicBoolean(false) // 是否有 OCR 正在进行
 
@@ -113,32 +118,70 @@ class OcrManager(
                 Logger.w("截图失败（可能 Android <11 不支持无障碍截图）") // 打 warn 日志
                 return OcrAttempt.Executed(hit = null, recognizedSample = null) // 已真实尝试（过了两道闸），未命中
             }
-            // 注意：必须保证下方 try/finally 中 bitmap 一定被 recycle
-            val text: Text? = try { // 识别文本，捕获异常
-                recognizeText(bitmap) // 调用 MLKit 识别
-            } catch (e: Exception) { // 出现异常
-                Logger.w("OCR 识别失败", e) // 打 warn 日志
-                null // 标记为 null
-            } finally {
-                // recognizeText 已完成（或抛异常），不再持有 bitmap
-                if (!bitmap.isRecycled) bitmap.recycle() // 未回收则回收
-            }
-            if (text == null || text.text.isBlank()) return OcrAttempt.Executed(null, null) // 无识别结果（多为黑屏/纯图）视为未命中
-            val recognized = text  // smart cast: 此后 recognized 一定非空
-
-            for (rule in rules) { // 遍历候选规则
-                val target = rule.match // 取匹配目标
-                val point = findKeyword(recognized, target) ?: continue // 查找关键词，无命中跳过
-                Logger.i("OCR 命中规则 ${rule.id} 在 $point") // 记录命中
+            try { // 保证全屏 bitmap 在 finally 中被统一回收
+                // ---------- §5.39 B1：两级识别（角部优先 → 全屏回退） ----------
+                // 第一级：裁右上角小图识别（跳过按钮最常见位置；小图识别快、文字占比大、干扰少）
+                var hit: Pair<Rule, Point>? = null // 命中的 (规则, 全屏坐标)
+                val corner = cropTopRight(bitmap) // 裁出右上角小图
+                if (corner != null) { // 裁剪成功
+                    try { // 保证角部小图被回收
+                        val cornerText = try { // 识别角部小图，捕获异常
+                            recognizeText(corner) // MLKit 识别
+                        } catch (e: Exception) { // 出现异常
+                            Logger.w("OCR 角部识别失败", e) // 打 warn 日志
+                            null // 标记为 null
+                        }
+                        val cornerHit = cornerText?.let { firstHit(it, rules) } // 在角部文字中找关键词
+                        if (cornerHit != null) { // 角部直接命中
+                            val (rule, p) = cornerHit // 解构角部命中结果（坐标相对角部小图）
+                            // 关键：角部小图坐标 → 全屏坐标平移（X 加左侧被裁掉宽度；顶部未裁 Y 无偏移）
+                            hit = rule to Point(p.x + (bitmap.width - corner.width), p.y) // 平移到全屏屏幕坐标
+                            Logger.d("OCR 角部优先命中") // 记录角部命中路径
+                        }
+                    } finally {
+                        if (!corner.isRecycled) corner.recycle() // 回收角部小图
+                    }
+                }
+                // 第二级：角部未命中 → 回退全屏识别（原路径）
+                var fullText: Text? = null // 全屏识别结果（用于样本日志）
+                if (hit == null) { // 角部未命中才做全屏
+                    if (corner != null) Logger.d("OCR 角部未命中，回退全屏识别") // 记录回退
+                    fullText = try { // 识别全屏，捕获异常
+                        recognizeText(bitmap) // MLKit 识别
+                    } catch (e: Exception) { // 出现异常
+                        Logger.w("OCR 识别失败", e) // 打 warn 日志
+                        null // 标记为 null
+                    }
+                    hit = fullText?.let { firstHit(it, rules) } // 在全屏文字中找关键词
+                }
+                if (hit == null) { // 两级均未命中
+                    // 识别成功但所有规则未命中：打印识别文本样本（消除"识别了但没命中"的观测盲区，
+                    // 用于事后区分"没广告（识别出首页内容）"与"有广告但无'跳过'文字（纯图/倒计时角标）"）。
+                    // 样本截断 120 字符并压平换行；日志仅存本机私有目录（不上传），隐私风险可控。
+                    val sample = fullText?.text?.replace('\n', ' ')?.take(120) // 识别文本摘要（仅全屏路径有样本）
+                    if (sample != null) Logger.d("OCR 未命中($pkg)，识别文本样本: $sample") // 记录识别样本日志
+                    return OcrAttempt.Executed(hit = null, recognizedSample = sample) // 真实执行后未命中
+                }
+                val (hitRule, point) = hit!! // 解构命中结果（此处 hit 必非空）
+                Logger.i("OCR 命中规则 ${hitRule.id} 在 $point") // 记录命中
+                // ---------- §5.39 D1-lite：点击前核对前台窗口仍是目标应用 ----------
+                // 截图/识别耗时可达数百毫秒，期间用户可能已切走应用；
+                // 不核对就把"跳过"点击落到新应用上（跨窗口误点）。核对失败视为未命中。
+                val fgRoot = service.rootInActiveWindow // 取当前活动窗口根节点
+                val fgPkg = fgRoot?.packageName?.toString() // 当前窗口真实包名
+                NodeUtils.safeRecycle(fgRoot) // 立即回收根节点（只读包名，用完即弃）
+                if (fgPkg != pkg) { // 前台已切走
+                    Logger.d("OCR 命中但前台已切走($pkg -> $fgPkg)，放弃点击") // 记录放弃原因
+                    return OcrAttempt.Executed(hit = null, recognizedSample = null) // 视为未命中（不点击）
+                }
                 val ok = gesture.tapAt(point.x.toFloat(), point.y.toFloat()) // 在命中坐标点击
-                if (ok) return OcrAttempt.Executed(hit = rule, recognizedSample = null) // 点击成功返回命中的规则
+                if (ok) return OcrAttempt.Executed(hit = hitRule, recognizedSample = null) // 点击成功返回命中的规则
+                // 点击失败：保留全屏样本便于排查（角部路径无全屏样本则传 null）
+                Logger.w("OCR 命中但点击失败(${hitRule.id})") // 记录点击失败
+                return OcrAttempt.Executed(hit = null, recognizedSample = fullText?.text?.replace('\n', ' ')?.take(120)) // 未命中
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle() // 统一回收全屏图（两级识别均结束）
             }
-            // 识别成功但所有规则未命中：打印识别文本样本（消除"识别了但没命中"的观测盲区，
-            // 用于事后区分"没广告（识别出首页内容）"与"有广告但无'跳过'文字（纯图/倒计时角标）"）。
-            // 样本截断 120 字符并压平换行；日志仅存本机私有目录（不上传），隐私风险可控。
-            val sample = recognized.text.replace('\n', ' ').take(120) // 识别文本摘要
-            Logger.d("OCR 未命中($pkg)，识别文本样本: $sample") // 记录识别样本日志
-            return OcrAttempt.Executed(hit = null, recognizedSample = sample) // 真实执行后未命中
         } finally {
             inFlight.set(false) // 释放 in-flight 标志，允许下一次 OCR
         }
@@ -245,6 +288,47 @@ class OcrManager(
             }
         }
         return null // 全部未命中返回 null
+    }
+
+    /**
+     * 在识别结果中按规则优先级找第一个关键词命中（§5.39 B1）。
+     *
+     * 与逐规则循环等价，抽出便于角部/全屏两级识别复用。
+     *
+     * @param text OCR 识别结果
+     * @param rules 候选规则列表（调用方已按优先级排序）
+     * @return 命中的 (规则, 命中坐标)；全部未命中返回 null。注意坐标相对传入的识别图
+     */
+    private fun firstHit(text: Text, rules: List<Rule>): Pair<Rule, Point>? { // 内部：按规则序找首个命中
+        for (rule in rules) { // 遍历候选规则
+            val target = rule.match // 取匹配目标
+            val point = findKeyword(text, target) ?: continue // 查找关键词，无命中跳过
+            return rule to point // 返回首个命中的规则与坐标
+        }
+        return null // 全部未命中返回 null
+    }
+
+    /**
+     * 裁剪全屏截图的右上角区域（§5.39 B1）。
+     *
+     * 跳过按钮最常见于右上角；裁出小图优先识别：小图识别更快，且"跳过"文字
+     * 在小图中占比更大、干扰文字更少。调用方负责回收返回的 Bitmap。
+     *
+     * @return 右上角小图（宽 [cornerWidthRatio] × 高 [cornerHeightRatio]）；
+     *         全屏尺寸异常或裁剪失败返回 null（调用方自然回退全屏识别）
+     */
+    private fun cropTopRight(full: Bitmap): Bitmap? { // 内部：裁剪右上角
+        val w = full.width // 全屏宽
+        val h = full.height // 全屏高
+        if (w <= 0 || h <= 0) return null // 尺寸异常直接返回 null
+        val cw = (w * cornerWidthRatio).toInt().coerceIn(1, w) // 角部宽（至少 1px，不超屏宽）
+        val ch = (h * cornerHeightRatio).toInt().coerceIn(1, h) // 角部高（至少 1px，不超屏高）
+        return try { // 裁剪并捕获异常
+            Bitmap.createBitmap(full, w - cw, 0, cw, ch) // 从右上角（x=w-cw, y=0）裁出
+        } catch (e: Exception) { // 裁剪失败（含 OOM 等）
+            Logger.w("OCR 角部裁剪失败", e) // 打 warn 日志
+            null // 返回 null，调用方回退全屏识别
+        }
     }
 
     /**
