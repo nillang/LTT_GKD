@@ -5,6 +5,7 @@
     <string name="title_app_list">应用列表</string>
     <string name="title_rule_edit">规则编辑</string>
     <string name="title_log_viewer">日志查看</string>
+    <string name="title_app_launch">应用打开记录</string>
     <string name="title_settings">设置</string>
 
     <string name="accessibility_service_label">小狐 - 广告自动跳过</string>

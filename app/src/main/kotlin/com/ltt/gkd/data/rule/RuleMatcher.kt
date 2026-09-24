@@ -44,9 +44,29 @@ class RuleMatcher {  // 规则匹配器类，在控件树中定位广告按钮
     private fun matchByText(root: AccessibilityNodeInfo, target: MatchTarget): AccessibilityNodeInfo? {  // 文本匹配方法
         val patterns = target.text.map { compilePattern(it, target) }  // 将关键词列表编译为正则 Pattern 列表
         if (patterns.isEmpty()) return null  // 无模式，返回 null
+        if (target.regex) {  // 正则模式：系统 API 不支持正则，全走 DFS 遍历
+            return NodeUtils.findFirst(root) { node ->  // 遍历控件树查找首个命中节点
+                val text = node.text ?: node.contentDescription  // 优先 text，回退 contentDescription
+                text != null && textMatches(text, target, patterns)  // 文本非空且通过精度护栏匹配
+            }
+        }
+        // 非正则快路径：text 用系统 findAccessibilityNodeInfosByText 精准粗筛（避免 DFS 全树遍历），
+        // 再经 textMatches 护栏精筛（保留长度上限/单字符精确等防误点逻辑）
+        for (kw in target.text) {  // 遍历每个关键词
+            val k = kw.trim()  // 去空白
+            if (k.isEmpty()) continue  // 空关键词跳过
+            val nodes = root.findAccessibilityNodeInfosByText(k) ?: continue  // 系统 API 快速定位 text 含关键词的节点
+            for (node in nodes) {  // 遍历候选节点
+                val text = node.text  // 取节点 text
+                val matched = text != null && textMatches(text, target, patterns)  // 经护栏精筛判定
+                if (matched) return node  // 命中则返回
+                NodeUtils.safeRecycle(node)  // 未命中节点回收（Android 11 以下才真正回收）
+            }
+        }
+        // 完整 DFS 兜底：text + contentDescription（系统 API 未命中时保证正确性，覆盖 desc 命中与护栏边界）
         return NodeUtils.findFirst(root) { node ->  // 遍历控件树查找首个命中节点
-            val text = node.text ?: node.contentDescription  // 优先取 text，回退 contentDescription
-            text != null && textMatches(text, target, patterns)  // 文本非空且通过精度护栏匹配
+            val text = node.text ?: node.contentDescription  // 优先 text，回退 contentDescription
+            text != null && textMatches(text, target, patterns)  // 文本非空且通过精度护栏
         }
     }
 
@@ -111,10 +131,22 @@ class RuleMatcher {  // 规则匹配器类，在控件树中定位广告按钮
      */
     private fun matchById(root: AccessibilityNodeInfo, target: MatchTarget): AccessibilityNodeInfo? {  // ID 匹配方法
         if (target.ids.isEmpty()) return null  // 无 id 列表，返回 null
+        // 完整 viewId（含冒号，如 com.pkg:id/foo）用系统 API 精准查找，避免 DFS 全树遍历
+        for (id in target.ids) {  // 遍历每个 id
+            if (id.contains(':')) {  // 完整 viewId
+                val nodes = root.findAccessibilityNodeInfosByViewId(id) ?: continue  // 系统 API 精准查找
+                for (node in nodes) {  // 遍历候选节点
+                    val vid = node.viewIdResourceName  // 取节点 viewIdResourceName
+                    if (vid != null && target.ids.any { it == vid || vid.endsWith(":id/$it") }) return node  // 命中则返回
+                    NodeUtils.safeRecycle(node)  // 未命中节点回收
+                }
+            }
+        }
+        // 短名（无冒号）或完整 viewId 未命中则回退 DFS 后缀匹配兜底
         return NodeUtils.findFirst(root) { node ->  // 遍历控件树查找首个命中节点
-            val id = node.viewIdResourceName  // 取节点 viewIdResourceName
+            val vid = node.viewIdResourceName  // 取节点 viewIdResourceName
             // 同时支持全名（com.pkg:id/foo）和短名（foo）两种写法
-            id != null && target.ids.any { it == id || id.endsWith(":id/$it") }  // id 非空且匹配全名或短名后缀
+            vid != null && target.ids.any { it == vid || vid.endsWith(":id/$it") }  // id 非空且匹配全名或短名后缀
         }
     }
 

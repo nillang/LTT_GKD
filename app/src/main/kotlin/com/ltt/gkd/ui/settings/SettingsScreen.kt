@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll // 导入纵向滚动修饰符
 import androidx.compose.material.icons.Icons // 导入图标集合
 import androidx.compose.material.icons.automirrored.filled.Article // 导入文章图标
 import androidx.compose.material.icons.filled.Checklist // 导入清单图标
+import androidx.compose.material.icons.filled.History // 导入历史图标（应用打开记录）
 import androidx.compose.material.icons.filled.Info // 导入信息图标
 import androidx.compose.material.icons.filled.ExpandLess // 导入收起图标
 import androidx.compose.material.icons.filled.ExpandMore // 导入展开图标
@@ -79,7 +80,8 @@ fun SettingsScreen( // 设置主组件
     serviceOn: Boolean, // 服务状态
     onOpenAccessibility: () -> Unit, // 跳无障碍设置
     onOpenLogs: () -> Unit, // 打开日志
-    onOpenWhitelist: () -> Unit // 打开白名单
+    onOpenWhitelist: () -> Unit, // 打开白名单
+    onOpenLaunchHistory: () -> Unit // 打开应用打开记录
 ) {
     val scope = rememberCoroutineScope() // 协程作用域
     val ocr by settings.ocrEnabled.collectAsState(initial = true) // OCR 兜底
@@ -176,6 +178,15 @@ fun SettingsScreen( // 设置主组件
                 subtitle = "管理不执行跳过的应用", // 副标题
                 onClick = onOpenWhitelist // 点击跳转
             )
+            CardDivider() // 分隔线
+            ClickItem( // 应用打开记录项
+                icon = Icons.Filled.History, // 历史图标
+                iconBg = MaterialTheme.colorScheme.tertiaryContainer, // 第三容器色
+                iconTint = MaterialTheme.colorScheme.onTertiaryContainer, // 第三容器前景
+                title = "应用打开记录", // 标题
+                subtitle = "查看各应用打开与跳过结果", // 副标题
+                onClick = onOpenLaunchHistory // 点击跳转
+            )
         }
 
         // ---------- 后台保活引导 ----------
@@ -183,13 +194,13 @@ fun SettingsScreen( // 设置主组件
         SettingsCard { // 卡片容器
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { // 内容列
                 Text( // 说明文字
-                    "为避免服务被系统回收导致偶发漏跳，建议完成以下设置：", // 文案
+                    "为避免服务被系统回收导致偶发漏跳，建议优先完成第 1 步；仅当仍偶发被杀时，再按需补充第 2、3 步。", // 文案
                     fontSize = 11.sp, // 字号
                     color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
                 )
-                KeepAliveTip("1", "最近任务界面给小狐加锁（下拉锁定，防一键清理）") // 保活提示 1
-                KeepAliveTip("2", "电池/电源：小狐设为「允许后台活动」或「无限制」") // 保活提示 2
-                KeepAliveTip("3", "允许小狐自启动（ColorOS：设置 → 应用管理 → 小狐 → 自动启动）") // 保活提示 3
+                KeepAliveTip("1", "最近任务界面给小狐加锁（下拉锁定，防一键清理）") // 保活提示 1（首推，成本最低）
+                KeepAliveTip("2", "电池/电源：小狐设为「允许后台活动」或「无限制」") // 保活提示 2（可选补充）
+                KeepAliveTip("3", "允许小狐自启动（ColorOS：设置 → 应用管理 → 小狐 → 自动启动）") // 保活提示 3（可选补充）
             }
         }
 

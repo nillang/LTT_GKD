@@ -7,6 +7,7 @@ import android.os.Build // 导入 Build 类，用于判断系统版本
 import android.os.Looper // 导入 Looper，用于判断是否主线程
 import com.ltt.gkd.data.app.WhitelistStore // 导入应用白名单存储
 import com.ltt.gkd.data.history.SkipHistoryStore // 导入跳过历史记录存储
+import com.ltt.gkd.data.launch.AppLaunchStore // 导入应用打开记录存储
 import com.ltt.gkd.data.prefs.SettingsStore // 导入设置存储（DataStore 偏好）
 import com.ltt.gkd.data.rule.RuleRepository // 导入规则仓库
 import com.ltt.gkd.data.subscription.OfficialSource // 导入官方规则源配置（默认订阅源）
@@ -49,6 +50,10 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
     lateinit var history: SkipHistoryStore // 声明延迟初始化的跳过历史存储属性
         private set // 私有 setter，外部只读
 
+    /** 应用打开记录存储（记录每次应用切到前台及其跳过结果）。 */
+    lateinit var launchHistory: AppLaunchStore // 声明延迟初始化的应用打开记录存储属性
+        private set // 私有 setter，外部只读
+
     /** 全局规则仓库（三源合并），界面/服务/Worker 共用同一实例。 */
     lateinit var repo: RuleRepository // 声明延迟初始化的规则仓库属性
         private set // 私有 setter，外部只读
@@ -64,6 +69,7 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         settings = SettingsStore(this) // 初始化设置存储，传入 Context
         whitelist = WhitelistStore(this) // 初始化白名单存储
         history = SkipHistoryStore(this) // 初始化跳过历史存储
+        launchHistory = AppLaunchStore(this) // 初始化应用打开记录存储
         repo = RuleRepository(this) // 初始化全局规则仓库
         subscriptions = SubscriptionStore(this) // 初始化订阅源存储
         Logger.init(this) // 初始化日志工具

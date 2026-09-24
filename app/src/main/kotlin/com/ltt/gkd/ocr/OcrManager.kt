@@ -18,9 +18,36 @@ import com.ltt.gkd.util.Logger // 导入 Logger，日志
 import com.ltt.gkd.util.PatternUtils // 导入 PatternUtils，正则编译
 import kotlinx.coroutines.suspendCancellableCoroutine // 导入 suspendCancellableCoroutine，回调转挂起
 import kotlinx.coroutines.tasks.await // 导入 await，Task 转挂起
+import kotlinx.coroutines.withTimeoutOrNull // 导入 withTimeoutOrNull，截图/识别超时上限（§5.38 A1）
 import kotlin.coroutines.resume // 导入 resume，恢复协程
 import java.util.concurrent.ConcurrentHashMap // 导入 ConcurrentHashMap，按包名节流的时间戳表
 import java.util.concurrent.atomic.AtomicBoolean // 导入 AtomicBoolean，OCR in-flight 去重标志
+
+/**
+ * OCR 兜底单次尝试结果（供调用方区分"压根没尝试"与"真实尝试后未命中"）。
+ *
+ * 背景（§5.36）：应用打开记录此前把"存在专属规则"直接标记为"未跳过"，
+ * 热启动无广告/广告未填充时也会被误标，造成"有广告没跳过"的假象误导用户。
+ * 引入该结果类型后，调用方只有收到 [Executed]（本次真正执行了截图+识别）
+ * 且未命中时，才把打开记录升级为"未跳过"；[Throttled]（被节流/in-flight 拦下、
+ * 未产生任何截图）保持"无广告"状态不变。
+ */
+sealed class OcrAttempt { // OCR 尝试结果密封类
+
+    /** 被按包名节流或 in-flight 去重拦下，本次未截图未识别。 */
+    object Throttled : OcrAttempt() // 未尝试（节流/进行中）
+
+    /**
+     * 真正执行了截图+识别（已通过节流与 in-flight 两道闸）。
+     * @param hit 命中并已点击的规则；未命中为 null
+     * @param recognizedSample 识别文本样本（未命中时用于日志排查：区分"没广告（识别出首页内容）"
+     *                          与"有广告但无'跳过'文字（识别出倒计时角标等）"）；命中或识别为空时为 null
+     */
+    data class Executed( // 真实执行结果
+        val hit: Rule?, // 命中的规则，未命中为 null
+        val recognizedSample: String? // 识别文本样本（排查用），无则为 null
+    ) : OcrAttempt() // 实现密封类
+}
 
 /**
  * OCR 兜底：当控件树中找不到"跳过"等文字时，截图识别文本坐标并点击。
@@ -47,6 +74,8 @@ class OcrManager(
     // 按包名节流：记录每个应用上次 OCR 时间，避免同一应用高频截图，不同应用之间互不阻塞
     private val lastOcrTimeByPkg = ConcurrentHashMap<String, Long>() // 包名 → 上次 OCR 时间戳
     private val ocrIntervalMs = 2000L // 同一应用两次 OCR 的最小间隔，避免高频截图耗电
+    private val screenshotTimeoutMs = 2000L // 截图超时上限（§5.38 A1：个别 ROM takeScreenshot 不回调导致协程挂死）
+    private val recognizeTimeoutMs = 3000L // 识别超时上限（§5.38 A1：MLKit 偶发卡住不返回）
     // in-flight 去重：一次 OCR（截图+识别）未结束时跳过新请求，杜绝重叠 takeScreenshot
     private val inFlight = AtomicBoolean(false) // 是否有 OCR 正在进行
 
@@ -55,28 +84,34 @@ class OcrManager(
      *
      * 流程：节流判断 → 截图 → MLKit 识别 → 在文本块中匹配关键词 → 命中后调用 [gesture] 点击。
      *
+     * 返回 [OcrAttempt] 区分两种"未命中"：
+     * - [OcrAttempt.Throttled]：被节流/in-flight 拦下，本次未截图（调用方不应视为"尝试过"）
+     * - [OcrAttempt.Executed]：真正执行了截图+识别（hit 为命中的规则，未命中为 null 并附识别样本）
+     *
      * @param rules 待尝试的 OCR 规则列表
      * @param pkg 当前前台包名（用于日志）
-     * @return 命中的规则；未命中或失败返回 null
+     * @param coldLaunch 是否冷启动（§5.38 B2）：冷启动保持 2s 节流命中优先；热启动拉长到 4s 省电，窗口内仍至少一次兜底
+     * @return 本次尝试结果（见 [OcrAttempt]）
      */
-    suspend fun matchAndClick(rules: List<Rule>, pkg: String): Rule? { // 入口：匹配+点击
-        if (rules.isEmpty()) return null // 无规则直接返回
+    suspend fun matchAndClick(rules: List<Rule>, pkg: String, coldLaunch: Boolean = true): OcrAttempt { // 入口：匹配+点击
+        if (rules.isEmpty()) return OcrAttempt.Throttled // 无规则直接返回（未尝试）
         val now = System.currentTimeMillis() // 当前时间
-        // 按包名节流：同一应用距上次 OCR 不足 ocrIntervalMs 则跳过，避免高频截图耗电
-        if (now - (lastOcrTimeByPkg[pkg] ?: 0L) < ocrIntervalMs) { // 距上次不足间隔
+        // 按包名节流：同一应用距上次 OCR 不足间隔则跳过，避免高频截图耗电；间隔随冷/热启动自适应（§5.38 B2）
+        val interval = if (coldLaunch) ocrIntervalMs else ocrIntervalMs * 2 // 热启动节流翻倍
+        if (now - (lastOcrTimeByPkg[pkg] ?: 0L) < interval) { // 距上次不足间隔
             Logger.d("OCR 节流中($pkg)，跳过本次") // 记录 debug
-            return null // 直接返回
+            return OcrAttempt.Throttled // 未尝试，调用方保持原状态
         }
         // in-flight 去重：已有 OCR 进行中则跳过，杜绝重叠 takeScreenshot（系统会限流报错）
         if (!inFlight.compareAndSet(false, true)) { // 抢不到执行权，说明有一次 OCR 未结束
             Logger.d("OCR 进行中，跳过本次($pkg)") // 记录 debug
-            return null // 直接返回
+            return OcrAttempt.Throttled // 未尝试，调用方保持原状态
         }
         lastOcrTimeByPkg[pkg] = now // 记录本次 OCR 时间（按包名）
         try { // 保证无论成功/失败/取消都释放 in-flight 标志
             val bitmap = captureScreen() ?: run { // 截图，失败时
                 Logger.w("截图失败（可能 Android <11 不支持无障碍截图）") // 打 warn 日志
-                return null // 直接返回
+                return OcrAttempt.Executed(hit = null, recognizedSample = null) // 已真实尝试（过了两道闸），未命中
             }
             // 注意：必须保证下方 try/finally 中 bitmap 一定被 recycle
             val text: Text? = try { // 识别文本，捕获异常
@@ -88,7 +123,7 @@ class OcrManager(
                 // recognizeText 已完成（或抛异常），不再持有 bitmap
                 if (!bitmap.isRecycled) bitmap.recycle() // 未回收则回收
             }
-            if (text == null || text.text.isBlank()) return null // 无识别结果或全空白直接返回
+            if (text == null || text.text.isBlank()) return OcrAttempt.Executed(null, null) // 无识别结果（多为黑屏/纯图）视为未命中
             val recognized = text  // smart cast: 此后 recognized 一定非空
 
             for (rule in rules) { // 遍历候选规则
@@ -96,9 +131,14 @@ class OcrManager(
                 val point = findKeyword(recognized, target) ?: continue // 查找关键词，无命中跳过
                 Logger.i("OCR 命中规则 ${rule.id} 在 $point") // 记录命中
                 val ok = gesture.tapAt(point.x.toFloat(), point.y.toFloat()) // 在命中坐标点击
-                if (ok) return rule // 点击成功返回命中的规则
+                if (ok) return OcrAttempt.Executed(hit = rule, recognizedSample = null) // 点击成功返回命中的规则
             }
-            return null // 全部未命中返回 null
+            // 识别成功但所有规则未命中：打印识别文本样本（消除"识别了但没命中"的观测盲区，
+            // 用于事后区分"没广告（识别出首页内容）"与"有广告但无'跳过'文字（纯图/倒计时角标）"）。
+            // 样本截断 120 字符并压平换行；日志仅存本机私有目录（不上传），隐私风险可控。
+            val sample = recognized.text.replace('\n', ' ').take(120) // 识别文本摘要
+            Logger.d("OCR 未命中($pkg)，识别文本样本: $sample") // 记录识别样本日志
+            return OcrAttempt.Executed(hit = null, recognizedSample = sample) // 真实执行后未命中
         } finally {
             inFlight.set(false) // 释放 in-flight 标志，允许下一次 OCR
         }
@@ -117,23 +157,26 @@ class OcrManager(
     private suspend fun captureScreen(): Bitmap? { // 内部：截图
         // Android 11 以下无障碍服务不支持截图
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null // 低版本直接返回 null
-        val result: AccessibilityService.ScreenshotResult? = suspendCancellableCoroutine { cont -> // 把异步回调转挂起
-            service.takeScreenshot( // 调用系统截图
-                Display.DEFAULT_DISPLAY, // 主屏
-                service.mainExecutor, // 主线程 executor
-                object : AccessibilityService.TakeScreenshotCallback { // 截图回调
-                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) { // 成功
-                        if (cont.isActive) cont.resume(result) // 协程仍活跃则恢复并返回结果
-                    }
+        // §5.38 A1：takeScreenshot 可能不回调（个别 ROM 卡死），加超时上限，避免协程无限挂起
+        val result: AccessibilityService.ScreenshotResult? = withTimeoutOrNull(screenshotTimeoutMs) { // 截图超时
+            suspendCancellableCoroutine { cont -> // 把异步回调转挂起
+                service.takeScreenshot( // 调用系统截图
+                    Display.DEFAULT_DISPLAY, // 主屏
+                    service.mainExecutor, // 主线程 executor
+                    object : AccessibilityService.TakeScreenshotCallback { // 截图回调
+                        override fun onSuccess(result: AccessibilityService.ScreenshotResult) { // 成功
+                            if (cont.isActive) cont.resume(result) // 协程仍活跃则恢复并返回结果
+                        }
 
-                    override fun onFailure(error: Int) { // 失败
-                        Logger.w("takeScreenshot 失败 code=$error") // 打 warn 日志
-                        if (cont.isActive) cont.resume(null) // 协程仍活跃则恢复并返回 null
+                        override fun onFailure(error: Int) { // 失败
+                            Logger.w("takeScreenshot 失败 code=$error") // 打 warn 日志
+                            if (cont.isActive) cont.resume(null) // 协程仍活跃则恢复并返回 null
+                        }
                     }
-                }
-            )
+                )
+            }
         }
-        result ?: return null // 结果为 null 直接返回
+        result ?: return null // 结果为 null（超时或失败）直接返回
 
         val hardwareBuffer: HardwareBuffer = result.hardwareBuffer // 取底层 HardwareBuffer
         val colorSpace = result.colorSpace // 取颜色空间
@@ -155,13 +198,15 @@ class OcrManager(
     }
 
     /**
-     * 调用 MLKit 中文识别。
+     * 调用 MLKit 中文识别（带超时上限，§5.38 A1）。
      *
      * @param bitmap 待识别的图片
-     * @return 识别出的 [Text] 结构（含文本块/行/元素及坐标）
+     * @return 识别出的 [Text] 结构（含文本块/行/元素及坐标）；超时或失败返回 null
      */
-    private suspend fun recognizeText(bitmap: Bitmap): Text = // 内部：识别文本
-        recognizer.process(InputImage.fromBitmap(bitmap, 0)).await() // 处理图片并等待结果（旋转角 0）
+    private suspend fun recognizeText(bitmap: Bitmap): Text? = // 内部：识别文本（超时保护）
+        withTimeoutOrNull(recognizeTimeoutMs) { // 识别超时上限
+            recognizer.process(InputImage.fromBitmap(bitmap, 0)).await() // 处理图片并等待结果（旋转角 0）
+        }
 
     /**
      * 在 OCR 结果中查找关键词，返回命中文字的中心坐标。

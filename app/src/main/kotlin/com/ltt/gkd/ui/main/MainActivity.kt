@@ -56,6 +56,7 @@ import com.ltt.gkd.service.SkipAccessibilityService // 导入跳过无障碍服�
 import com.ltt.gkd.ui.app.AppListActivity // 导入应用列表 Activity
 import com.ltt.gkd.ui.history.HistoryScreen // 导入跳过记录页 Composable
 import com.ltt.gkd.ui.log.LogViewerActivity // 导入日志查看 Activity
+import com.ltt.gkd.ui.launch.AppLaunchActivity // 导入应用打开记录 Activity
 import com.ltt.gkd.ui.rule.RuleEditActivity // 导入规则编辑 Activity
 import com.ltt.gkd.ui.rule.RulesScreen // 导入规则管理 Composable
 import com.ltt.gkd.ui.settings.SettingsScreen // 导入设置页 Composable
@@ -237,6 +238,12 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                         startActivity( // 跳转应用列表 Activity
                                             Intent(this@MainActivity, // 当前 Activity 上下文
                                                 AppListActivity::class.java) // 目标类
+                                        )
+                                    },
+                                    onOpenLaunchHistory = { // 打开应用打开记录
+                                        startActivity( // 跳转应用打开记录 Activity
+                                            Intent(this@MainActivity, // 当前 Activity 上下文
+                                                AppLaunchActivity::class.java) // 目标类
                                         )
                                     }
                                 )

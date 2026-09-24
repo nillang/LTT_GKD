@@ -1,7 +1,11 @@
 package com.ltt.gkd.service // 包声明：本文件属于服务包 com.ltt.gkd.service
 
 import android.accessibilityservice.AccessibilityService // 导入 AccessibilityService，无障碍服务基类
+import android.content.BroadcastReceiver // 导入 BroadcastReceiver，监听屏幕亮灭/解锁广播
+import android.content.Context // 导入 Context，注册广播接收器
 import android.content.Intent // 导入 Intent，用于 onUnbind 参数
+import android.content.IntentFilter // 导入 IntentFilter，构造广播过滤器
+import android.os.Build // 导入 Build，动态注册广播的版本判断
 import android.view.accessibility.AccessibilityEvent // 导入 AccessibilityEvent，系统无障碍事件
 import androidx.core.app.NotificationCompat // 导入 NotificationCompat，构建前台通知
 import com.ltt.gkd.App // 导入 App，获取全局应用实例
@@ -14,6 +18,7 @@ import com.ltt.gkd.data.prefs.SettingsStore // 导入 SettingsStore，设置存�
 import com.ltt.gkd.data.rule.RuleEngine // 导入 RuleEngine，规则引擎
 import com.ltt.gkd.data.rule.RuleMatcher // 导入 RuleMatcher，规则匹配器
 import com.ltt.gkd.util.Logger // 导入 Logger，日志工具
+import java.util.concurrent.ConcurrentHashMap // 导入 ConcurrentHashMap，contentChanged 事件按包名节流
 import kotlinx.coroutines.CancellationException // 导入 CancellationException，区分正常取消与真异常
 import kotlinx.coroutines.CoroutineScope // 导入 CoroutineScope，协程作用域
 import kotlinx.coroutines.Dispatchers // 导入 Dispatchers，调度器
@@ -36,6 +41,8 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
     companion object { // 伴生对象：持有静态 instance 引用
         /** 前台常驻通知 ID（startForeground 使用，需固定避免通知堆积） */
         private const val FOREGROUND_NOTIFY_ID = 1001 // 固定通知 ID
+        /** contentChanged 事件节流间隔（毫秒）：同一包名在该窗口内最多处理一次，参考 GKD 扫描间隔 */
+        private const val CONTENT_THROTTLE_MS = 300L // contentChanged 节流间隔
         /**
          * 当前运行中的服务实例引用。
          *
@@ -53,6 +60,11 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
     private lateinit var processor: WindowEventProcessor // 延迟初始化的事件处理器
     // OCR 管理器，惰性关闭；可能为 null（设备不支持时）
     private var ocr: OcrManager? = null // OCR 管理器引用
+    // contentChanged 事件按包名节流：记录每个包名上次处理 contentChanged 的时间戳，
+    // 避免高频内容变化事件（如 systemui）每小时数万次唤醒导致耗电。
+    private val contentThrottleAt = ConcurrentHashMap<String, Long>() // 包名 → 上次处理 contentChanged 时间戳
+    // 屏幕亮起/解锁广播接收器：息屏解锁后重置开屏检测（见 §5.34，防应用重新弹开屏广告被误放）
+    private var screenReceiver: BroadcastReceiver? = null // 屏幕状态广播接收器引用
 
     /**
      * 服务连接成功时回调。
@@ -73,6 +85,49 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         // onAccessibilityEvent 会因 ::processor.isInitialized 为 false 而安全忽略事件。
         runCatching { initComponents() } // 初始化业务组件
             .onFailure { Logger.e("无障碍服务初始化失败，跳过功能暂不可用", it) } // 失败记录 error 日志
+        registerScreenReceiver() // 注册屏幕亮起/解锁广播（息屏解锁后重新检测开屏广告）
+    }
+
+    /**
+     * 动态注册屏幕亮起/解锁广播接收器。
+     *
+     * Android 8+ 系统广播（SCREEN_ON / USER_PRESENT）必须在运行时动态注册；
+     * Android 13+ 还要求显式指定 RECEIVER_EXPORTED（广播来自系统）。
+     */
+    private fun registerScreenReceiver() { // 注册屏幕状态广播
+        if (screenReceiver != null) return // 已注册则跳过
+        val receiver = object : BroadcastReceiver() { // 匿名广播接收器
+            override fun onReceive(context: Context?, intent: Intent?) { // 收到广播回调
+                val action = intent?.action ?: return // 取 action，空则返回
+                if (action != Intent.ACTION_SCREEN_ON && action != Intent.ACTION_USER_PRESENT) return // 仅处理亮屏/解锁
+                if (!::processor.isInitialized) return // 处理器未就绪则跳过
+                scope.launch { // 异步重置，避免阻塞广播主线程
+                    runCatching { processor.onScreenOn() } // 重置开屏检测
+                        .onFailure { Logger.d("屏幕亮起重置开屏检测失败", it) } // 失败记录 debug
+                }
+            }
+        }
+        val filter = IntentFilter().apply { // 构造过滤器
+            addAction(Intent.ACTION_SCREEN_ON) // 亮屏（可能未解锁）
+            addAction(Intent.ACTION_USER_PRESENT) // 用户解锁完成
+        }
+        runCatching { // 动态注册，版本兼容
+            if (Build.VERSION.SDK_INT >= 33) { // Android 13+（targetSdk 34 强制要求）
+                registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) // 显式 EXPORTED（广播来自系统）
+            } else { // 低版本
+                @Suppress("DEPRECATION") // 低版本旧签名
+                registerReceiver(receiver, filter) // 旧版双参注册
+            }
+        }.onFailure { Logger.w("注册屏幕广播失败", it) } // 失败记录 warn
+        screenReceiver = receiver // 保存引用，供注销
+    }
+
+    /** 注销屏幕广播接收器（服务解绑时调用，避免泄漏）。 */
+    private fun unregisterScreenReceiver() { // 注销屏幕状态广播
+        val receiver = screenReceiver ?: return // 无接收器则跳过
+        runCatching { unregisterReceiver(receiver) } // 注销，忽略异常
+            .onFailure { Logger.d("注销屏幕广播失败", it) } // 失败记录 debug
+        screenReceiver = null // 清空引用
     }
 
     /**
@@ -122,6 +177,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
             settings = settings, // 设置
             whitelist = whitelist, // 白名单
             history = app.history, // 跳过历史
+            launchStore = app.launchHistory, // 应用打开记录
             scope = scope // 传入服务作用域：事件处理器用它常驻缓存设置快照
         )
         scope.launch { // 启动后台协程加载规则
@@ -141,8 +197,25 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         if (event == null || !::processor.isInitialized) return // 空事件或处理器未就绪直接返回
         // 同步取出所需字段：AccessibilityEvent 在回调返回后会被系统回收/复用，
         // 不能在异步协程里再访问它，否则可能读到脏数据或抛异常。
-        val pkg = event.packageName?.toString() // 同步取包名快照
+        val type = event.eventType // 同步取事件类型快照
+        val pkg = event.packageName?.toString() ?: return // 同步取包名快照，无包名忽略
         val cls = event.className?.toString() // 同步取类名快照
+        when (type) { // 按事件类型差异化处理（参考 GKD 扫描间隔，省电关键）
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> { // 窗口切换/弹窗：关键信号，立即处理不延迟
+                handleEvent(pkg, cls) // 立即异步处理
+            }
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> { // 内容变化：高频事件，按包名节流
+                val now = System.currentTimeMillis() // 当前时间戳
+                if (now - (contentThrottleAt[pkg] ?: 0L) < CONTENT_THROTTLE_MS) return // 节流窗口内，忽略本次
+                contentThrottleAt[pkg] = now // 更新该包名上次处理时间
+                handleEvent(pkg, cls) // 异步处理
+            }
+            // 其它事件类型（点击/触摸/通知等）不参与广告匹配，直接忽略以减少无谓唤醒
+        }
+    }
+
+    /** 内部：将事件快照交给处理器异步处理，异常兜底不干扰后续事件。 */
+    private fun handleEvent(pkg: String, cls: String?) { // 内部：异步处理事件
         scope.launch { // 在服务作用域中异步处理
             try { // 兜底捕获处理异常
                 processor.handle(pkg, cls) // 传入快照处理
@@ -173,6 +246,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         instance = null // 清空静态引用
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) } // 清理前台通知
         runCatching { ocr?.close() } // 关闭 OCR 资源，忽略异常
+        unregisterScreenReceiver() // 注销屏幕广播接收器，避免泄漏
         scope.cancel() // 取消服务作用域内所有协程
         Logger.i("无障碍服务已断开") // 记录日志
         // 仅当系统设置中无障碍开关仍处于开启状态（说明是崩溃/异常断开而非用户主动关闭）时，
