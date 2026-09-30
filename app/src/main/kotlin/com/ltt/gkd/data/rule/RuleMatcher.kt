@@ -13,76 +13,115 @@ import java.util.regex.Pattern  // 导入 Pattern，正则匹配用
  * - [MatchType.ID]：节点 viewIdResourceName 在 [MatchTarget.ids] 中
  * - [MatchType.DESC]：仅 contentDescription 命中
  * - [MatchType.OCR]：本类不处理，由 [com.ltt.gkd.ocr.OcrManager] 走截图路径
+ *
+ * 提供两个入口：
+ * - [match]：返回第一个命中节点（旧行为，单候选场景）
+ * - [matchAll]：返回全部命中节点（§5.42 多候选场景，如开屏广告"双跳过"按钮）
  */
 class RuleMatcher {  // 规则匹配器类，在控件树中定位广告按钮
 
     /**
-     * 单条规则匹配，返回命中的节点。
+     * 单条规则匹配，返回命中的第一个节点。
+     *
+     * 等价于 [matchAll] 取首个结果，行为与历史版本完全一致（供仅需单候选的调用方使用）。
      *
      * @param root 控件树根节点（来自 AccessibilityService 的窗口快照）
      * @param rule 待匹配的规则
      * @return 命中的第一个节点；规则禁用、root 为空或 OCR 路径返回 null
      */
     fun match(root: AccessibilityNodeInfo?, rule: Rule): AccessibilityNodeInfo? {  // 单条规则匹配方法
-        if (root == null || !rule.enabled) return null  // 根节点为空或规则被禁用，返回 null
+        return matchAll(root, rule, 1).firstOrNull()  // 多候选收集后取首个（行为兼容历史版本）
+    }
+
+    /**
+     * 单条规则匹配，返回全部命中节点（§5.42 多候选点击）。
+     *
+     * 背景：部分开屏广告渲染多个同文案按钮（如小蚕"双跳过"：右上角倒计时环按钮
+     * 倒计时结束前点击无效 + 右下角普通按钮立即可点），单取第一个节点可能恰好
+     * 取到"点了没反应"的按钮，需要拿到全部候选交由执行层逐个尝试。
+     *
+     * @param root 控件树根节点（来自 AccessibilityService 的窗口快照）
+     * @param rule 待匹配的规则
+     * @param maxResults 最多收集的命中节点数（默认 3，防止异常超大节点树失控）
+     * @return 命中节点列表（DFS 顺序）；规则禁用、root 为空、无命中或 OCR 路径返回空列表
+     */
+    fun matchAll(  // 多候选匹配入口
+        root: AccessibilityNodeInfo?,  // 控件树根节点
+        rule: Rule,  // 待匹配的规则
+        maxResults: Int = DEFAULT_MAX_CANDIDATES  // 最多收集数
+    ): List<AccessibilityNodeInfo> {  // 返回命中节点列表
+        if (root == null || !rule.enabled) return emptyList()  // 根节点为空或规则被禁用，返回空
         val target = rule.match  // 取出规则的匹配目标
         return when (target.type) {  // 按匹配类型分支
-            MatchType.TEXT -> matchByText(root, target)  // 文本匹配
-            MatchType.DESC -> matchByDesc(root, target)  // 描述匹配
-            MatchType.ID -> matchById(root, target)  // ID 匹配
-            MatchType.OCR -> null  // OCR 由 OcrManager 单独处理，本类返回 null
+            MatchType.TEXT -> matchAllByText(root, target, maxResults)  // 文本匹配（多候选）
+            MatchType.DESC -> matchAllByDesc(root, target, maxResults)  // 描述匹配（多候选）
+            MatchType.ID -> matchAllById(root, target, maxResults)  // ID 匹配（多候选）
+            MatchType.OCR -> emptyList()  // OCR 由 OcrManager 单独处理，本类返回空
         }
     }
 
     /**
-     * 按文本（text 优先，回退 contentDescription）匹配节点。
+     * 按文本（text 优先，回退 contentDescription）匹配节点，收集全部命中（§5.42）。
      *
      * @param root 控件树根节点
      * @param target 匹配目标（取 [MatchTarget.text] 列表编译为正则/字面量）
-     * @return 第一个文本命中任一模式的节点；无模式或无命中返回 null
+     * @param maxResults 最多收集的命中节点数
+     * @return 全部文本命中节点（DFS 顺序）；无模式或无命中返回空列表
      */
-    private fun matchByText(root: AccessibilityNodeInfo, target: MatchTarget): AccessibilityNodeInfo? {  // 文本匹配方法
+    private fun matchAllByText(  // 文本匹配方法（多候选）
+        root: AccessibilityNodeInfo,  // 控件树根节点
+        target: MatchTarget,  // 匹配目标
+        maxResults: Int  // 最多收集的命中节点数
+    ): List<AccessibilityNodeInfo> {  // 返回命中节点列表
         val patterns = target.text.map { compilePattern(it, target) }  // 将关键词列表编译为正则 Pattern 列表
-        if (patterns.isEmpty()) return null  // 无模式，返回 null
-        if (target.regex) {  // 正则模式：系统 API 不支持正则，全走 DFS 遍历
-            return NodeUtils.findFirst(root) { node ->  // 遍历控件树查找首个命中节点
+        if (patterns.isEmpty()) return emptyList()  // 无模式，返回空
+        if (target.regex) {  // 正则模式：系统 API 不支持正则，全走 DFS 遍历收集
+            return NodeUtils.findAll(root, maxResults) { node ->  // 遍历控件树收集命中节点
                 val text = node.text ?: node.contentDescription  // 优先 text，回退 contentDescription
                 text != null && textMatches(text, target, patterns)  // 文本非空且通过精度护栏匹配
             }
         }
         // 非正则快路径：text 用系统 findAccessibilityNodeInfosByText 精准粗筛（避免 DFS 全树遍历），
-        // 再经 textMatches 护栏精筛（保留长度上限/单字符精确等防误点逻辑）
+        // 再经 textMatches 护栏精筛（保留长度上限/单字符精确等防误点逻辑），收集全部命中而非取首个
+        val quick = ArrayList<AccessibilityNodeInfo>(maxResults)  // 快路径命中收集列表
         for (kw in target.text) {  // 遍历每个关键词
             val k = kw.trim()  // 去空白
             if (k.isEmpty()) continue  // 空关键词跳过
             val nodes = root.findAccessibilityNodeInfosByText(k) ?: continue  // 系统 API 快速定位 text 含关键词的节点
             for (node in nodes) {  // 遍历候选节点
+                if (quick.size >= maxResults) return quick  // 已收集满，直接返回（剩余不处理，与旧版提前返回一致）
                 val text = node.text  // 取节点 text
                 val matched = text != null && textMatches(text, target, patterns)  // 经护栏精筛判定
-                if (matched) return node  // 命中则返回
-                NodeUtils.safeRecycle(node)  // 未命中节点回收（Android 11 以下才真正回收）
+                if (matched) quick.add(node)  // 命中则收集（保留引用，调用方负责回收）
+                else NodeUtils.safeRecycle(node)  // 未命中节点回收（Android 11 以下才真正回收）
             }
         }
+        if (quick.isNotEmpty()) return quick  // 快路径有命中（含多候选），直接返回
         // 完整 DFS 兜底：text + contentDescription（系统 API 未命中时保证正确性，覆盖 desc 命中与护栏边界）
-        return NodeUtils.findFirst(root) { node ->  // 遍历控件树查找首个命中节点
+        return NodeUtils.findAll(root, maxResults) { node ->  // 遍历控件树收集命中节点
             val text = node.text ?: node.contentDescription  // 优先 text，回退 contentDescription
             text != null && textMatches(text, target, patterns)  // 文本非空且通过精度护栏
         }
     }
 
     /**
-     * 仅按 contentDescription 匹配节点。
+     * 仅按 contentDescription 匹配节点，收集全部命中（§5.42）。
      *
      * @param root 控件树根节点
      * @param target 匹配目标
-     * @return 第一个 desc 命中任一模式的节点；无模式或无命中返回 null
+     * @param maxResults 最多收集的命中节点数
+     * @return 全部 desc 命中节点；无模式或无命中返回空列表
      */
-    private fun matchByDesc(root: AccessibilityNodeInfo, target: MatchTarget): AccessibilityNodeInfo? {  // 描述匹配方法
-        val patterns = target.text.map { compilePattern(it, target) }  // 将关键词列表编译为正则 Pattern 列表
-        if (patterns.isEmpty()) return null  // 无模式，返回 null
-        return NodeUtils.findFirst(root) { node ->  // 遍历控件树查找首个命中节点
+    private fun matchAllByDesc(  // 描述匹配方法（多候选）
+        root: AccessibilityNodeInfo,  // 控件树根节点
+        target: MatchTarget,  // 匹配目标
+        maxResults: Int  // 最多收集的命中节点数
+    ): List<AccessibilityNodeInfo> {  // 返回命中节点列表
+        val patterns = target.text.map { compilePattern(it, target) }  // 编译关键词为正则
+        if (patterns.isEmpty()) return emptyList()  // 无模式，返回空
+        return NodeUtils.findAll(root, maxResults) { node ->  // 遍历控件树收集命中节点
             val desc = node.contentDescription  // 取节点 contentDescription
-            desc != null && textMatches(desc, target, patterns)  // desc 非空且通过精度护栏匹配
+            desc != null && textMatches(desc, target, patterns)  // desc 非空且通过精度护栏
         }
     }
 
@@ -120,30 +159,41 @@ class RuleMatcher {  // 规则匹配器类，在控件树中定位广告按钮
     companion object {  // 静态常量
         /** 字面量匹配时节点文本的最大长度：广告按钮文案很短，超过则视为正文/标题不匹配。 */
         private const val MAX_LABEL_LEN = 16  // 按钮文案长度上限
+
+        /** 多候选匹配的默认收集上限：开屏广告按钮通常不超过 3 个同文案候选。 */
+        const val DEFAULT_MAX_CANDIDATES = 3  // 默认最多收集 3 个命中节点
     }
 
     /**
-     * 按 viewIdResourceName 匹配节点。
+     * 按 viewIdResourceName 匹配节点，收集全部命中（§5.42）。
      *
      * @param root 控件树根节点
      * @param target 匹配目标（取 [MatchTarget.ids] 列表）
-     * @return 第一个 id 命中（全名或短名后缀）的节点；无 id 或无命中返回 null
+     * @param maxResults 最多收集的命中节点数
+     * @return 全部 id 命中节点（全名或短名后缀）；无 id 或无命中返回空列表
      */
-    private fun matchById(root: AccessibilityNodeInfo, target: MatchTarget): AccessibilityNodeInfo? {  // ID 匹配方法
-        if (target.ids.isEmpty()) return null  // 无 id 列表，返回 null
+    private fun matchAllById(  // ID 匹配方法（多候选）
+        root: AccessibilityNodeInfo,  // 控件树根节点
+        target: MatchTarget,  // 匹配目标
+        maxResults: Int  // 最多收集的命中节点数
+    ): List<AccessibilityNodeInfo> {  // 返回命中节点列表
+        if (target.ids.isEmpty()) return emptyList()  // 无 id 列表，返回空
         // 完整 viewId（含冒号，如 com.pkg:id/foo）用系统 API 精准查找，避免 DFS 全树遍历
+        val quick = ArrayList<AccessibilityNodeInfo>(maxResults)  // 快路径命中收集列表
         for (id in target.ids) {  // 遍历每个 id
             if (id.contains(':')) {  // 完整 viewId
                 val nodes = root.findAccessibilityNodeInfosByViewId(id) ?: continue  // 系统 API 精准查找
                 for (node in nodes) {  // 遍历候选节点
+                    if (quick.size >= maxResults) return quick  // 已收集满，直接返回
                     val vid = node.viewIdResourceName  // 取节点 viewIdResourceName
-                    if (vid != null && target.ids.any { it == vid || vid.endsWith(":id/$it") }) return node  // 命中则返回
-                    NodeUtils.safeRecycle(node)  // 未命中节点回收
+                    if (vid != null && target.ids.any { it == vid || vid.endsWith(":id/$it") }) quick.add(node)  // 命中则收集
+                    else NodeUtils.safeRecycle(node)  // 未命中节点回收
                 }
             }
         }
-        // 短名（无冒号）或完整 viewId 未命中则回退 DFS 后缀匹配兜底
-        return NodeUtils.findFirst(root) { node ->  // 遍历控件树查找首个命中节点
+        if (quick.isNotEmpty()) return quick  // 快路径有命中，直接返回
+        // 短名（无冒号）或完整 viewId 未命中则回退 DFS 后缀匹配兜底（收集全部）
+        return NodeUtils.findAll(root, maxResults) { node ->  // 遍历控件树收集命中节点
             val vid = node.viewIdResourceName  // 取节点 viewIdResourceName
             // 同时支持全名（com.pkg:id/foo）和短名（foo）两种写法
             vid != null && target.ids.any { it == vid || vid.endsWith(":id/$it") }  // id 非空且匹配全名或短名后缀

@@ -42,6 +42,61 @@ object NodeUtils {
     }
 
     /**
+     * 深度优先遍历，收集前 [maxResults] 个使 [predicate] 为 true 的节点（§5.42 多候选匹配）。
+     *
+     * 回收约定与 [findFirst] 一致：命中节点（在返回列表中的）保留引用，由调用方使用后回收；
+     * 遍历过程中未命中的子节点会被 [recycle]。收集满 [maxResults] 后提前终止遍历。
+     *
+     * 使用场景：开屏广告存在多个同文案按钮（如小蚕"双跳过"：右上角倒计时环按钮 +
+     * 右下角普通按钮），需要拿到全部候选逐个尝试点击。
+     *
+     * @param root 控件树根节点
+     * @param maxResults 最多收集的命中节点数（防止异常超大节点树导致收集失控）
+     * @param predicate 节点命中判定函数，返回 true 表示该节点为目标
+     * @return 命中节点列表（DFS 顺序）；未命中返回空列表
+     */
+    fun findAll( // 入口：DFS 收集前 maxResults 个满足谓词的节点
+        root: AccessibilityNodeInfo?, // 控件树根节点
+        maxResults: Int, // 最多收集的命中节点数
+        predicate: (AccessibilityNodeInfo) -> Boolean // 节点命中判定函数
+    ): List<AccessibilityNodeInfo> { // 返回命中节点列表
+        if (root == null || maxResults <= 0) return emptyList() // 根为空或上限非正直接返回空
+        val out = ArrayList<AccessibilityNodeInfo>(maxResults) // 结果列表（预分配容量）
+        findAllInternal(root, maxResults, predicate, out) // 递归收集
+        return out // 返回收集结果
+    }
+
+    /**
+     * [findAll] 的递归实现：遍历 [node] 及其子树收集命中节点。
+     *
+     * @param node 当前遍历节点（自身也参与谓词判定）
+     * @param maxResults 最多收集的命中节点数
+     * @param predicate 节点命中判定函数
+     * @param out 结果收集列表（调用方持有）
+     * @return [node] 本身是否被命中收集（true 时调用方不可回收 node）
+     */
+    private fun findAllInternal( // 递归：收集 node 子树内命中节点
+        node: AccessibilityNodeInfo, // 当前节点
+        maxResults: Int, // 最多收集的命中节点数
+        predicate: (AccessibilityNodeInfo) -> Boolean, // 节点命中判定函数
+        out: MutableList<AccessibilityNodeInfo> // 结果收集列表
+    ): Boolean { // 返回 node 是否被收集
+        val hit = predicate(node) // 判定当前节点
+        if (hit) out.add(node) // 命中则收集（保留引用，调用方负责回收）
+        val count = node.childCount // 子节点数量
+        for (i in 0 until count) { // 遍历所有子节点
+            if (out.size >= maxResults) break // 已收集满则提前终止
+            val child = node.getChild(i) ?: continue // 取第 i 个子节点，为 null 跳过
+            val childHit = findAllInternal(child, maxResults, predicate, out) // 递归收集子树
+            if (!childHit) { // 子节点未被收集（非命中）
+                @Suppress("DEPRECATION") // 抑制 recycle 已废弃的警告
+                child.recycle() // 回收未命中子节点
+            }
+        }
+        return hit // 返回自身是否被收集
+    }
+
+    /**
      * 深度优先遍历整棵控件树，对每个节点应用 [visitor]。
      *
      * 用于需要遍历全部节点的场景（如 [collectTexts]）。遍历过程中子节点会被回收。

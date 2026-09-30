@@ -58,7 +58,9 @@ class ActionExecutor(
                     Logger.w("CLICK_COORD 但节点无坐标") // 打 warn 日志
                     return false // 返回失败
                 }
-                gesture.tapAt(rect).also { Logger.i("动作 CLICK_COORD -> $it") } // 调用坐标点击并记录
+                // §5.42 可观测性：记录实际点击坐标——多候选场景下（如小蚕"双跳过"按钮）
+                // 仅凭 "-> true" 无法追溯点到的是哪个按钮，出问题需要坐标复盘
+                gesture.tapAt(rect).also { Logger.i("动作 CLICK_COORD(${rect.centerX()}, ${rect.centerY()}) -> $it") } // 调用坐标点击并记录坐标与结果
             }
             ActionType.GESTURE_TAP -> { // 纯坐标手势
                 // 纯坐标手势点击（如 OCR 命中后传入的屏幕坐标）

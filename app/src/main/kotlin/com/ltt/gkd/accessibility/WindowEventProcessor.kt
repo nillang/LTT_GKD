@@ -124,6 +124,17 @@ class WindowEventProcessor(
          * 按包名采样输出 debug 日志（同一包名 30 秒最多一条），消除"为什么没处理"的观测盲区又不膨胀日志。
          */
         private const val SILENT_LOG_INTERVAL_MS = 30_000L  // 静默日志采样间隔
+        /**
+         * 多候选点击验证等待（毫秒，§5.42）：点击候选按钮后等待该时长再复查控件树，
+         * 若"跳过"类节点已消失则判定点击生效（广告正在关闭/已关闭）。
+         * 开屏广告倒计时最短 5s，600ms 内不可能自然走完，"节点仍在 = 点击无效"推断可靠。
+         */
+        private const val CANDIDATE_VERIFY_DELAY_MS = 600L  // 多候选点击验证等待
+        /**
+         * 多候选点击验证时最多重新匹配的节点数（§5.42）：验证只需判断"是否还有任一候选存在"，
+         * 取 1 即可（matchAll 收集 1 个就短路返回），避免验证路径做多余遍历。
+         */
+        private const val CANDIDATE_VERIFY_MAX = 1  // 验证路径的匹配收集上限
 
         /** 系统 UI/核心包名前缀：这些界面永不参与"跳广告"，硬排除防误点（不依赖可变白名单）。 */
         private val SYSTEM_UI_PREFIXES = setOf(  // 系统界面包名前缀集合
@@ -333,8 +344,11 @@ class WindowEventProcessor(
             // 非 OCR 规则先做控件树匹配；OCR 类型规则留给下方兜底通道统一处理
             val nodeRules = effective.filter { it.match.type != MatchType.OCR } // 非 OCR 规则子集
             for (rule in nodeRules) { // 遍历候选规则（已按开屏窗口收敛通用规则）
-                val hit = matcher.match(root, rule) ?: continue // 在控件树中匹配，无命中跳过
-                Logger.i("命中规则 ${rule.id} (${rule.name})") // 记录命中
+                // §5.42 多候选匹配：收集全部命中节点（如小蚕"双跳过"：右上角倒计时环按钮 + 右下角普通按钮），
+                // 单取首个可能恰好是"点击被 SDK 吞掉"的倒计时锁死按钮，需全部候选交由 executeHits 逐个尝试
+                val hits = matcher.matchAll(root, rule) // 在控件树中匹配，收集候选节点
+                if (hits.isEmpty()) continue // 无命中跳过
+                Logger.i("命中规则 ${rule.id} (${rule.name})，候选 ${hits.size} 个") // 记录命中与候选数
                 // §5.40 D1：执行前二次窗口校验——匹配期间（含错位重试最长 600ms）窗口可能已切走，
                 // 执行动作前核对 rootInActiveWindow 包名，防止把命中动作落到新窗口（跨窗口误点）。
                 // 与 §5.39 D1-lite（OCR 通道）对称；校验失败终止本轮（窗口已不属于目标应用，后续规则也不再执行）。
@@ -343,20 +357,20 @@ class WindowEventProcessor(
                 NodeUtils.safeRecycle(fgRoot) // 用完立即回收（只读包名，用完即弃）
                 if (fgPkg != pkg) { // 前台已切走
                     Logger.d("命中 ${rule.id} 但前台已切走($pkg -> $fgPkg)，放弃执行") // 记录放弃原因
-                    NodeUtils.safeRecycle(hit) // 回收命中节点，避免泄漏
+                    hits.forEach(NodeUtils::safeRecycle) // 回收全部命中节点，避免泄漏
                     return null // 终止本轮处理
                 }
                 // 先提取命中文本（节点稍后会被 recycle）
-                val matchedText = (hit.text ?: hit.contentDescription)?.toString() // 取命中文本/描述
-                try { // 保证 hit 在 finally 中被回收
-                    val ok = executor.execute(rule.action, node = hit) // 执行规则动作
+                val matchedText = (hits.first().text ?: hits.first().contentDescription)?.toString() // 取首个命中文本/描述
+                try { // 保证 hits 在 finally 中被回收
+                    val ok = executeHits(pkg, rule, hits) // 执行规则动作（§5.42 多候选逐个点击）
                     if (ok) { // 执行成功
                         engine.markTriggered(rule.id, System.currentTimeMillis()) // 标记规则已触发节流
                         onSkipSucceeded(pkg, rule, matchedText) // 记录跳过成功
                         return null // 已跳过，无需 OCR（复扫由 handle 按 skippedThisLaunch 判断，不会排程）
                     }
                 } finally {
-                    NodeUtils.safeRecycle(hit) // 回收命中节点
+                    hits.forEach(NodeUtils::safeRecycle) // 回收全部命中节点
                 }
             }
             // 节点匹配真实执行过（nodeRules 非空）且全部未命中 → 标记"未跳过"并附原因（§5.36）。
@@ -373,6 +387,76 @@ class WindowEventProcessor(
             return ocrCandidates // 交由 handle 锁外执行
         } finally {
             NodeUtils.safeRecycle(root) // 回收根节点（复扫排程已移到 handle 统一出口 §5.38）
+        }
+    }
+
+    /**
+     * 执行规则动作（§5.42 多候选逐个点击）。
+     *
+     * 背景：小蚕惠生活等开屏广告渲染多个同文案"跳过"按钮——右上角倒计时环按钮在光带
+     * 转满前点击被 SDK 吞掉（dispatchGesture 返回 true 但无响应），右下角普通按钮才
+     * 立即可点。旧逻辑只点 DFS 首个节点，若恰好取到倒计时锁死按钮，且规则 throttleMs
+     * （5s）内无第二次尝试，广告只能等 5s 倒计时自然走完（2026-09-30 10:07 实录）。
+     *
+     * 策略：
+     * - 单候选：保持历史行为，点一次即返回（不引入额外验证延迟，避免误点已切换的页面）。
+     * - 多候选：点击候选 i → 等 600ms → 复查控件树规则是否仍命中：
+     *   - 不再命中 = 广告已关（倒计时 5s 走不完 600ms，节点消失只能因点击生效），成功返回；
+     *   - 仍命中 = 候选 i 无效（倒计时锁死/位置错位），点下一个候选，直至用尽。
+     *   全部候选点完仍未消失也返回 true（真实手势已发出，避免误标"未跳过"触发重复动作）。
+     *
+     * 验证期间窗口包名若已切走（[ruleStillHits] 返回 false），视为结束：可能点击已生效
+     * 进入目标页，或用户手动切走，两种情况都不应继续点击旧候选。
+     *
+     * @param pkg 目标应用包名（验证时核对前台窗口）
+     * @param rule 待执行规则（取动作配置）
+     * @param hits 全部命中候选节点（调用方负责回收）
+     * @return 是否已执行点击动作（语义与旧版 execute 返回值一致）
+     */
+    private suspend fun executeHits( // 入口：多候选逐个点击（§5.42）
+        pkg: String, // 目标应用包名
+        rule: Rule, // 待执行规则
+        hits: List<AccessibilityNodeInfo> // 全部命中候选节点
+    ): Boolean { // 返回是否已执行点击动作
+        // 单候选：维持历史行为（点一次即结束），不引入验证延迟
+        if (hits.size <= 1) { // 仅 0/1 个候选
+            return executor.execute(rule.action, node = hits.firstOrNull()) // 直接执行（与旧逻辑等价）
+        }
+        var lastOk = false // 最后一次点击手势是否发出（用于全候选用尽时的返回值）
+        for (index in hits.indices) { // 逐个候选尝试
+            val ok = executor.execute(rule.action, node = hits[index]) // 执行当前候选动作
+            if (ok) lastOk = true // 手势已发出，记录
+            if (!ok) continue // 手势发出失败（如节点失效），直接试下一个候选
+            if (index == hits.lastIndex) break // 已是最后一个候选，点击发出即结束
+            delay(CANDIDATE_VERIFY_DELAY_MS) // 等待广告响应（§5.42：600ms 内倒计时走不完）
+            if (!ruleStillHits(pkg, rule)) { // 复查：规则不再命中（广告已关）或窗口已切走
+                Logger.i("候选 ${index + 1}/${hits.size} 已生效，广告关闭") // 记录生效
+                return true // 点击已生效，成功返回
+            }
+            Logger.i("候选 ${index + 1}/${hits.size} 未生效（疑似倒计时锁死），尝试下一候选") // 记录未生效
+        }
+        return lastOk // 全候选用尽：返回是否有点击真实发出
+    }
+
+    /**
+     * 验证规则在当前活动窗口是否仍命中任一节点（§5.42 点击后复查）。
+     *
+     * 供 [executeHits] 在点击候选后判断广告是否已关闭：
+     * - 取当前 rootInActiveWindow 重新匹配（旧节点快照不会自动更新，必须重取）；
+     * - 窗口包名与目标应用不一致时返回 false（窗口已切走，不再点击，防止跨窗口误点）；
+     * - 窗口为 null（无活动窗口）同样返回 false，视为广告已关闭/窗口已销毁。
+     *
+     * @param pkg 目标应用包名
+     * @param rule 待复查的规则
+     * @return true = 规则仍命中（广告还在）；false = 不再命中/窗口切走/窗口销毁
+     */
+    private fun ruleStillHits(pkg: String, rule: Rule): Boolean { // 入口：点击后复查规则是否仍命中
+        val root = service.rootInActiveWindow ?: return false // 无活动窗口视为已关闭
+        try { // 保证 root 在 finally 中被回收
+            if (root.packageName?.toString() != pkg) return false // 窗口已切走（点击生效跳页或用户操作），不再点击
+            return matcher.matchAll(root, rule, CANDIDATE_VERIFY_MAX).isNotEmpty() // 仍能命中至少一个节点 = 广告还在
+        } finally {
+            NodeUtils.safeRecycle(root) // 回收复查用的根节点
         }
     }
 

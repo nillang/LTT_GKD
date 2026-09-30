@@ -50,6 +50,15 @@ import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
 import androidx.compose.ui.text.input.PasswordVisualTransformation // 导入密码掩码
 import androidx.compose.ui.unit.dp // 导入 dp
 import androidx.compose.ui.unit.sp // 导入 sp
+import androidx.compose.runtime.DisposableEffect // 导入 DisposableEffect（电池豁免状态监听 §5.43）
+import androidx.compose.ui.platform.LocalContext // 导入 LocalContext（电池豁免查询/意图 §5.43）
+import androidx.lifecycle.Lifecycle // 导入 Lifecycle（ON_RESUME 刷新豁免状态 §5.43）
+import androidx.lifecycle.LifecycleEventObserver // 导入 LifecycleEventObserver（生命周期观察 §5.43）
+import androidx.compose.ui.platform.LocalLifecycleOwner // 导入 LocalLifecycleOwner（生命周期属主 §5.43）
+import android.content.Context // 导入 Context（取 PowerManager §5.43）
+import android.content.Intent // 导入 Intent（电池豁免意图 §5.43）
+import android.net.Uri // 导入 Uri（豁免意图数据 §5.43）
+import android.os.PowerManager // 导入 PowerManager（电池豁免查询 §5.43）
 import com.ltt.gkd.data.prefs.SettingsStore // 导入设置存储
 import com.ltt.gkd.ui.theme.AccentBlue // 导入强调蓝色（亮色）
 import com.ltt.gkd.ui.theme.AccentOrange // 导入强调橙色（亮色）
@@ -199,7 +208,7 @@ fun SettingsScreen( // 设置主组件
                     color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
                 )
                 KeepAliveTip("1", "最近任务界面给小狐加锁（下拉锁定，防一键清理）") // 保活提示 1（首推，成本最低）
-                KeepAliveTip("2", "电池/电源：小狐设为「允许后台活动」或「无限制」") // 保活提示 2（可选补充）
+                BatteryOptimizeTip() // 保活提示 2：电池优化豁免（§5.43 一键设置，带状态回显）
                 KeepAliveTip("3", "允许小狐自启动（ColorOS：设置 → 应用管理 → 小狐 → 自动启动）") // 保活提示 3（可选补充）
             }
         }
@@ -432,6 +441,101 @@ private fun KeepAliveTip(index: String, text: String) { // 保活提示项
             fontSize = 12.sp, // 字号
             color = MaterialTheme.colorScheme.onSurface // 文字色
         )
+    }
+}
+
+/**
+ * 电池优化豁免引导项（§5.43）：圆形序号徽章 + 文案 + 一键豁免按钮/状态回显。
+ *
+ * 背景：ColorOS 夜间会把无障碍服务从启用列表移除（2026-09-28/29 日志实录：凌晨 6 点
+ * 服务断开，用户次日亮屏手动恢复），进程本身未被杀（看门狗 WorkManager 持续在跑）。
+ * 双进程互相拉活、无声音乐等"拉活进程"类手段对此无效，真正有效的系统级手段是
+ * 电池优化豁免（Doze/待机白名单）——参考 GKD/李跳跳同款工具的标准做法。
+ *
+ * 交互：
+ * - 未豁免：右侧显示"去设置"按钮，点击弹出系统确认弹窗
+ *   （ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS，一步完成，优于纯文字引导）；
+ * - 已豁免：右侧显示绿色"已豁免"文字，告知用户无需重复操作；
+ * - 从系统弹窗返回（ON_RESUME）时自动刷新豁免状态。
+ * - 部分ROM拦截该弹窗时兜底跳转电池优化白名单列表页（ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS）。
+ */
+@Composable // 标记为 Composable
+private fun BatteryOptimizeTip() { // 电池优化豁免引导项（保活提示 2）
+    val context = LocalContext.current // 取当前上下文（查豁免状态/发意图）
+    val pm = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager } // 电源管理器（懒取一次）
+    // 豁免状态：初始查询一次，ON_RESUME（从系统弹窗返回）时刷新
+    var ignored by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(context.packageName)) } // 豁免状态
+    val lifecycleOwner = LocalLifecycleOwner.current // 取当前生命周期属主（页面级，ON_RESUME 监听）
+    DisposableEffect(lifecycleOwner) { // 生命周期绑定（属主变化时重建观察者）
+        val observer = LifecycleEventObserver { _, event -> // 生命周期事件观察者
+            if (event == Lifecycle.Event.ON_RESUME) { // 页面回到前台（从系统设置弹窗返回）
+                ignored = pm.isIgnoringBatteryOptimizations(context.packageName) // 刷新豁免状态
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer) // 注册观察者
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) } // 离开组合时移除观察者
+    }
+    Row( // 横向布局
+        verticalAlignment = Alignment.CenterVertically, // 垂直居中
+        horizontalArrangement = Arrangement.spacedBy(8.dp) // 水平间距
+    ) {
+        Box( // 序号徽章（与 KeepAliveTip 同款样式）
+            Modifier.size(18.dp).background(MaterialTheme.colorScheme.primary, CircleShape), // 圆形主色背景
+            contentAlignment = Alignment.Center // 居中
+        ) {
+            Text( // 序号文字
+                "2", // 序号
+                fontSize = 10.sp, // 小号字
+                fontWeight = FontWeight.Bold, // 加粗
+                color = MaterialTheme.colorScheme.onPrimary // 前景色
+            )
+        }
+        Text( // 提示文字（占满剩余宽度，与右侧按钮对齐）
+            "电池优化豁免（允许后台运行，防夜间服务被移除）", // 文案
+            fontSize = 12.sp, // 字号
+            color = MaterialTheme.colorScheme.onSurface, // 文字色
+            modifier = Modifier.weight(1f) // 占满剩余宽度
+        )
+        if (ignored) { // 已豁免：绿色状态文字，无需再操作
+            Text( // 状态文字
+                "已豁免", // 文案
+                fontSize = 11.sp, // 字号
+                fontWeight = FontWeight.Bold, // 加粗
+                color = Color(0xFF2E7D32) // 绿色（深浅色模式下均可读）
+            )
+        } else { // 未豁免：显示一键设置按钮
+            androidx.compose.material3.TextButton( // 文字按钮（轻量，不抢视觉）
+                onClick = { // 点击发起豁免
+                    try { // 优先系统确认弹窗（一步完成）
+                        val intent = Intent( // 构造豁免请求意图
+                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, // 动作：请求豁免
+                            Uri.parse("package:${context.packageName}") // 数据：指定小狐包名
+                        )
+                        context.startActivity(intent) // 弹出系统确认弹窗
+                    } catch (e: Exception) { // 部分 ROM 拦截该弹窗
+                        Logger.w("电池豁免弹窗拉起失败，回退白名单列表页", e) // 记录失败
+                        try { // 兜底：跳电池优化白名单列表页（用户手动找到小狐勾选）
+                            context.startActivity( // 发起列表页意图
+                                Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) // 动作：白名单列表
+                            )
+                        } catch (ignoredEx: Exception) { // 列表页也拉不起来
+                            Logger.w("电池优化白名单页也拉起失败", ignoredEx) // 记录失败
+                            android.widget.Toast.makeText( // 主线程 Toast 提示用户
+                                context, // 上下文
+                                "请到 系统设置 → 电池 → 更多 设置小狐为不允许优化", // 兜底文字引导
+                                android.widget.Toast.LENGTH_SHORT // 短时展示
+                            ).show() // 显示
+                        }
+                    }
+                }
+            ) {
+                Text( // 按钮文字
+                    "去设置", // 文案
+                    fontSize = 11.sp, // 字号
+                    fontWeight = FontWeight.Bold // 加粗
+                )
+            }
+        }
     }
 }
 
