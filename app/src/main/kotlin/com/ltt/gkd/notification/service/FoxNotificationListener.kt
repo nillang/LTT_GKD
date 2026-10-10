@@ -1,0 +1,253 @@
+package com.ltt.gkd.notification.service  // 声明包名，通知监听服务所在的包
+
+import android.app.NotificationChannel  // 导入 NotificationChannel，渠道名解析
+import android.content.Context  // 导入 Context
+import android.service.notification.NotificationListenerService  // 导入系统通知监听服务基类
+import androidx.core.app.NotificationManagerCompat  // 导入 NotificationManagerCompat，通知访问权限包级检测
+import android.service.notification.StatusBarNotification  // 导入状态栏通知（到达的通知对象）
+import com.ltt.gkd.App  // 导入应用单例
+import com.ltt.gkd.notification.data.NotificationActionType  // 导入通知动作枚举
+import com.ltt.gkd.notification.data.NotificationRecord  // 导入通知历史记录
+import com.ltt.gkd.notification.data.NotificationRule  // 导入通知规则
+import com.ltt.gkd.notification.data.NotificationStore  // 导入通知历史存储
+import com.ltt.gkd.notification.engine.IncomingNotification  // 导入通知快照
+import com.ltt.gkd.notification.engine.NotificationFilterEngine  // 导入过滤引擎
+import com.ltt.gkd.util.Logger  // 导入日志工具（隐私红线：只记包名+渠道+动作）
+import kotlinx.coroutines.CoroutineScope  // 导入协程作用域
+import kotlinx.coroutines.Dispatchers  // 导入协程调度器
+import kotlinx.coroutines.SupervisorJob  // 导入 SupervisorJob
+import kotlinx.coroutines.cancel  // 导入 cancel，销毁时取消作用域
+import kotlinx.coroutines.flow.SharingStarted  // 导入 SharingStarted，常驻收集策略
+import kotlinx.coroutines.flow.StateFlow  // 导入 StateFlow
+import kotlinx.coroutines.flow.combine  // 导入 combine，模式 ⊕ 用户规则组合流（§10.5 N2-a）
+import kotlinx.coroutines.flow.onEach  // 导入 onEach，规则流组装日志观测（§5.44）
+import kotlinx.coroutines.flow.stateIn  // 导入 stateIn，Flow 转常驻 StateFlow
+import java.util.concurrent.ConcurrentHashMap  // 导入 ConcurrentHashMap，应用名/渠道名缓存
+
+/**
+ * 通知监听服务（§10.4 任务③，对应广告跳过的 SkipAccessibilityService）。
+ *
+ * 生命周期由系统管理：用户在"设置 → 通知使用权限"授权后，系统绑定本服务；
+ * ColorOS 同样可能在夜间/深度省电时解绑（与无障碍服务同款问题，看门狗扩展见任务⑦）。
+ *
+ * 处理链路（onNotificationPosted）：
+ * 自我短路（小狐自身通知）→ 总开关检查 → 规则引擎匹配 → 动作执行 → 历史落库。
+ *
+ * 隐私红线（§10.3）：Logger 绝不输出通知标题/正文，只记包名+渠道+动作；
+ * 通知内容仅进入本地 NotificationStore（私有目录 JSONL，清理即删）。
+ *
+ * 落库决策（§5.45，2026-10-10 修订）：规则命中的通知落库（SILENCED/DISMISSED/LOGGED/ADVICE），
+ * **放行通知也落库（PASSED）**——供历史列表"静默"按钮反推规则（FilterBox 式"历史反推规则"交互）；
+ * 隐私红线不变：内容仍仅存本地 filesDir、绝不上传/进日志；MAX 1000 条上限保护。
+ */
+class FoxNotificationListener : NotificationListenerService() {  // 通知监听服务类
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)  // 服务协程作用域（设置收集）
+    private val engine = NotificationFilterEngine()  // 过滤引擎实例
+    private val ruleStore = App.get().notificationRules  // 规则存储（App 单例，UI/服务共用同一 StateFlow）
+    private val historyStore = App.get().notificationStore  // 通知历史存储（App 单例持有，避免重复实例）
+
+    /** 通知管理总开关内存快照：回调线程读内存零 I/O（对齐 ocrEnabled 模式，§5.38）。 */
+    private val enabledFlow: StateFlow<Boolean> = App.get().settings.notificationEnabled  // 总开关 Flow
+        .stateIn(scope, SharingStarted.Eagerly, false)  // 常驻收集为 StateFlow，默认 false
+
+    /**
+     * 生效规则内存快照（§10.5 N2-a 任务④）：**模式组装流**——
+     * 当前拦截模式（DataStore）与用户自定义规则（DataStore）任一变化时，
+     * 经 NotificationModeStore.assemble 组合出"预置模式规则（动作已覆盖）⊕ 用户规则（优先级提升）"，
+     * 常驻收集为 StateFlow，回调线程读内存零 I/O；模式切换经此链路即时生效（零新代码，复用 §5.38 机制）。
+     */
+    private val rulesFlow: StateFlow<List<NotificationRule>> = combine(  // 组合流：模式 ⊕ 用户规则
+        App.get().settings.notificationMode,  // 当前模式 ID Flow
+        ruleStore.rules  // 用户自定义规则 Flow
+    ) { modeId, userRules ->  // 任一上游变化即重组
+        App.get().notificationModes.assemble(modeId, userRules)  // 组装（动作覆盖 + 优先级提升在此完成）
+    }.onEach { rules ->  // 组装结果观测（§5.44）：消除"规则 0 条就绪"冷启动竞态盲区
+        Logger.i("通知规则组装完成：生效 ${rules.size} 条")  // 记录生效规则数（仅数量，不含内容）
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())  // 常驻收集为 StateFlow，默认空列表
+
+    /** 应用名缓存：包名 → 显示名（PackageManager 查询昂贵，命中通知才查，WindowEventProcessor 同款策略）。 */
+    private val appLabelCache = ConcurrentHashMap<String, String>()  // 应用名缓存表
+
+    /** 渠道名缓存："包名|渠道ID" → 渠道显示名（getNotificationChannel 是 binder 调用，须缓存）。 */
+    private val channelNameCache = ConcurrentHashMap<String, String>()  // 渠道名缓存表
+
+    /** 未命中采样日志时间表（§5.44）："包名" → 上次采样毫秒，30s 按包名采样对齐 §5.40 C2。 */
+    private val lastUnmatchedLogAt = ConcurrentHashMap<String, Long>()  // 未命中采样时间表
+
+    override fun onCreate() {  // 服务创建回调
+        super.onCreate()  // 调用父类
+        instance = this  // 暴露运行实例（看门狗/UI 状态检测用，对齐无障碍服务模式）
+        Logger.i("通知监听服务已创建")  // 记录创建
+    }
+
+    override fun onDestroy() {  // 服务销毁回调
+        instance = null  // 清除运行实例
+        scope.cancel()  // 取消协程作用域（常驻收集随之停止）
+        Logger.i("通知监听服务已销毁")  // 记录销毁
+        super.onDestroy()  // 调用父类
+    }
+
+    override fun onListenerConnected() {  // 监听连接成功回调（用户授权/系统绑定）
+        super.onListenerConnected()  // 调用父类
+        Logger.i("通知监听已连接，规则 ${rulesFlow.value.size} 条就绪")  // 记录连接与规则数
+    }
+
+    override fun onListenerDisconnected() {  // 监听断开回调（用户撤销/系统解绑）
+        super.onListenerDisconnected()  // 调用父类
+        Logger.w("通知监听已断开（用户撤销或系统解绑）")  // 记录断开（看门狗据此引导）
+    }
+
+    /**
+     * 通知到达回调：完整处理链路。
+     *
+     * 全程 runCatching 兜底（对齐无障碍服务 per-event 护栏）：单条通知异常
+     * 不拖垮服务，失败仅记日志。
+     */
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {  // 通知到达回调
+        runCatching {  // 单事件兜底护栏
+            if (sbn == null) return  // 空通知直接返回
+            if (sbn.packageName == packageName) return  // 自我短路：小狐自身通知（跳过提示/看门狗引导）不处理，防自我干扰
+            if (!enabledFlow.value) return  // 总开关关闭，不处理（也不落库）
+            val incoming = IncomingNotification(  // 解析为引擎快照（解耦 StatusBarNotification）
+                packageName = sbn.packageName ?: "",  // 来源包名
+                channelId = sbn.notification?.channelId ?: "",  // 渠道 ID（API 26+ 必有；极旧风格可能 null）
+                title = sbn.notification?.extras  // 取通知 extras
+                    ?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: "",  // 标题（可能空）
+                text = sbn.notification?.extras  // 取通知 extras
+                    ?.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() ?: ""  // 正文（可能空）
+            )
+            val rules = rulesFlow.value  // 读规则内存快照
+            if (rules.isEmpty()) {  // 无规则不处理（省电；放行通知一律不落库，见类注释）
+                logUnmatchedSampled(incoming.packageName, incoming.channelId, "无规则放行")  // §5.44 采样：规则未就绪
+                return
+            }
+            val hit = engine.evaluate(rules, incoming)  // 引擎匹配（护栏先于一切规则）
+            if (hit == null) {  // 未命中任何规则
+                logUnmatchedSampled(incoming.packageName, incoming.channelId, "未命中放行")  // §5.44 采样：来了但没命中
+                recordPassed(incoming)  // §5.45 放行通知落库（PASSED），供历史列表"静默"按钮反推规则
+                return
+            }
+            executeAction(sbn, incoming, hit)  // 执行命中动作
+        }.onFailure { Logger.w("处理通知异常", it) }  // 异常仅记日志，不崩服务
+    }
+
+    /**
+     * 执行命中规则的动作（SILENCE/DISMISS/LOG_ONLY/CHANNEL_ADVICE）并落库。
+     *
+     * SILENCE 与 DISMISS 都调用 cancelNotification（毫秒级静默），
+     * 区别仅在落库的动作标注（N2 细化语义：DISMISS 或将改为"记录后从通知栏清除并归档"）。
+     */
+    private fun executeAction(sbn: StatusBarNotification, incoming: IncomingNotification, rule: NotificationRule) {  // 执行动作方法
+        val actionStr = when (rule.action) {  // 按动作类型分支
+            NotificationActionType.SILENCE -> {  // 静默取消
+                cancelNotification(sbn.key)  // 毫秒级取消（NotificationListenerService API，无返回值；成功与否由通知是否仍在栏验证）
+                NotificationStore.ACTION_SILENCED  // 落库动作
+            }
+            NotificationActionType.DISMISS -> {  // 记录并清除
+                cancelNotification(sbn.key)  // 同样取消（语义差异见方法注释）
+                NotificationStore.ACTION_DISMISSED  // 落库动作
+            }
+            NotificationActionType.LOG_ONLY -> NotificationStore.ACTION_LOGGED  // 仅记录不动通知
+            NotificationActionType.CHANNEL_ADVICE -> NotificationStore.ACTION_ADVICE  // 渠道建议（N1 雏形：仅落库标记，N2 加引导 UI）
+        }
+        // 隐私红线：日志只记包名+渠道+动作+规则 ID，绝不输出标题/正文
+        Logger.i("通知命中 ${rule.id}(${rule.action})：${incoming.packageName}/${incoming.channelId}")  // 记录命中
+        historyStore.record(  // 历史落库（内容仅存本地，见 NotificationRecord 隐私注释）
+            NotificationRecord(
+                appName = resolveAppName(incoming.packageName),  // 应用显示名（缓存优先）
+                packageName = incoming.packageName,  // 包名
+                channelId = incoming.channelId,  // 渠道 ID
+                channelName = resolveChannelName(incoming.packageName, incoming.channelId),  // 渠道显示名（缓存优先）
+                title = incoming.title.take(200),  // 标题（本地保存，截断 200 防异常超长）
+                text = incoming.text.take(500),  // 正文（本地保存，截断 500 防异常超长）
+                action = actionStr,  // 处理结果动作
+                ruleId = rule.id,  // 命中规则 ID
+                timestamp = System.currentTimeMillis()  // 到达时间戳
+            )
+        )
+    }
+
+    /**
+     * 未命中通知采样日志（§5.44）：消除"零拦截"观测盲区。
+     *
+     * 放行/无规则两个静默出口既不落库也不打日志，观察期（默认观察模式）无法区分
+     * "根本没通知来"与"来了但没命中词库"——按包名 30s 采样输出一条 debug 日志
+     * （对齐 §5.40 C2 静默路径采样精神）。
+     * 隐私红线：只记包名 + 渠道 ID，绝不输出标题/正文。
+     *
+     * @param pkg 来源包名
+     * @param channelId 渠道 ID
+     * @param reason 静默原因（无规则放行 / 未命中放行）
+     */
+    private fun logUnmatchedSampled(pkg: String, channelId: String, reason: String) {  // 未命中采样日志方法
+        val now = System.currentTimeMillis()  // 当前毫秒
+        val last = lastUnmatchedLogAt[pkg] ?: 0L  // 上次采样时间（缺省 0 视为可采样）
+        if (now - last < 30000L) return  // 30s 内已采样过该包名，跳过
+        lastUnmatchedLogAt[pkg] = now  // 更新时间表
+        Logger.d("通知$reason($pkg/$channelId)")  // 采样输出（只记包名+渠道，隐私红线）
+    }
+
+    /**
+     * 放行通知落库（§5.45）：未命中任何规则的通知以 [NotificationStore.ACTION_PASSED] 落库，
+     * 供历史列表"静默"按钮反推规则——用户从"最近通知"里挑烦人的来源一键生成规则。
+     * 隐私红线：title/text 仅存本地 filesDir，本方法不输出任何日志。
+     *
+     * @param incoming 到达通知快照
+     */
+    private fun recordPassed(incoming: IncomingNotification) {  // 放行通知落库方法
+        historyStore.record(  // 落库（内容仅存本地）
+            NotificationRecord(  // 构造记录
+                appName = resolveAppName(incoming.packageName),  // 应用显示名
+                packageName = incoming.packageName,  // 包名
+                channelId = incoming.channelId,  // 渠道 ID
+                channelName = resolveChannelName(incoming.packageName, incoming.channelId),  // 渠道显示名
+                title = incoming.title.take(200),  // 标题截断
+                text = incoming.text.take(500),  // 正文截断
+                action = NotificationStore.ACTION_PASSED,  // 动作 = 放行
+                ruleId = "",  // 未命中规则，无规则 ID
+                timestamp = System.currentTimeMillis()  // 时间戳
+            )
+        )
+    }
+
+    /** 解析应用显示名（缓存优先；未命中查 PackageManager，失败回退包名）。 */
+    private fun resolveAppName(pkg: String): String {  // 解析应用名方法
+        return appLabelCache.getOrPut(pkg) {  // 缓存优先
+            runCatching {  // 查询兜底
+                packageManager.getPackageInfo(pkg, 0).applicationInfo  // 取应用信息
+                    ?.loadLabel(packageManager)?.toString() ?: pkg  // 显示名，失败回退包名
+            }.getOrDefault(pkg)  // 查询异常（如瞬间卸载）回退包名
+        }
+    }
+
+    /** 解析渠道显示名（缓存优先；无渠道或查询失败返回空串）。 */
+    private fun resolveChannelName(pkg: String, channelId: String): String {  // 解析渠道名方法
+        if (channelId.isEmpty()) return ""  // 无渠道直接空串
+        val key = "$pkg|$channelId"  // 缓存键：包名+渠道 ID
+        return channelNameCache.getOrPut(key) {  // 缓存优先
+            runCatching {  // 查询兜底
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager  // 通知管理器
+                val channel: NotificationChannel? = nm.getNotificationChannel(pkg, channelId)  // 查渠道（binder 调用）
+                channel?.name?.toString() ?: ""  // 渠道名，无则空串
+            }.getOrDefault("")  // 查询异常回退空串
+        }
+    }
+
+    companion object {  // 静态成员：运行实例与权限状态检测（UI/看门狗共用）
+        /** 当前运行的服务实例（@Volatile 保证跨线程可见，对齐 SkipAccessibilityService.instance 模式）。 */
+        @Volatile var instance: FoxNotificationListener? = null  // 运行实例，null = 未连接
+
+        /**
+         * 通知访问权限是否已授权（两层检测，对齐无障碍服务检测模式 §3.1）：
+         * 1. 服务实例存在 = 系统已绑定（最可靠）；
+         * 2. 回退 androidx 包级检测：NotificationManagerCompat.getEnabledListenerPackages 含本应用包名
+         *    （Settings.Secure.ENABLED_NOTIFICATION_LISTENERS 为 @hide 常量不可直接引用，androidx 封装是官方推荐替代）。
+         */
+        fun isPermissionGranted(context: Context): Boolean {  // 权限状态检测方法
+            if (instance != null) return true  // 实例在连，直接视为已授权
+            return NotificationManagerCompat.getEnabledListenerPackages(context)  // 读系统授权的监听器包名列表
+                .contains(context.packageName)  // 包名在列表内即已授权
+        }
+    }
+}

@@ -6,6 +6,7 @@ import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -267,5 +268,77 @@ class RuleMatcherTest {
         every { root.contentDescription } returns null
         val r = rule(MatchType.TEXT, text = listOf("跳过"))
         assertSame(root, matcher.match(root, r))
+    }
+
+    // ---------- 多候选匹配（§5.42 双跳过按钮场景） ----------
+
+    /** 构造含两个"跳过"子节点的控件树（模拟小蚕开屏双按钮：右上倒计时环 + 右下普通按钮）。 */
+    private fun twoSkipChildren(): Pair<AccessibilityNodeInfo, AccessibilityNodeInfo> {
+        val child1 = mockk<AccessibilityNodeInfo>(relaxed = true) // 第一个跳过节点（如右上角）
+        val child2 = mockk<AccessibilityNodeInfo>(relaxed = true) // 第二个跳过节点（如右下角）
+        every { root.childCount } returns 2 // 根有两个子节点
+        every { root.getChild(0) } returns child1 // 第 0 个子节点
+        every { root.getChild(1) } returns child2 // 第 1 个子节点
+        every { root.text } returns null // 根无文本
+        every { root.contentDescription } returns null // 根无描述
+        every { child1.text } returns "跳过" // 子节点 1 文本
+        every { child1.contentDescription } returns null // 子节点 1 无描述
+        every { child2.text } returns "跳过" // 子节点 2 文本
+        every { child2.contentDescription } returns null // 子节点 2 无描述
+        return child1 to child2 // 返回两个子节点
+    }
+
+    @Test
+    fun `matchAll 收集全部同文案候选节点`() {
+        val (child1, child2) = twoSkipChildren() // 构造双跳过按钮树
+        val r = rule(MatchType.TEXT, text = listOf("跳过"))
+        val hits = matcher.matchAll(root, r) // 多候选匹配
+        assertEquals(2, hits.size) // 应收集到两个候选
+        assertSame(child1, hits[0]) // DFS 顺序：第一个子节点在前
+        assertSame(child2, hits[1]) // 第二个子节点在后
+    }
+
+    @Test
+    fun `matchAll 遵守 maxResults 上限`() {
+        twoSkipChildren() // 构造双跳过按钮树
+        val r = rule(MatchType.TEXT, text = listOf("跳过"))
+        val hits = matcher.matchAll(root, r, maxResults = 1) // 限制最多收集 1 个
+        assertEquals(1, hits.size) // 只收集到一个
+        assertSame(root.getChild(0), hits[0]) // 且是 DFS 首个
+    }
+
+    @Test
+    fun `matchAll 无命中返回空列表`() {
+        val child = mockk<AccessibilityNodeInfo>(relaxed = true)
+        every { root.childCount } returns 1
+        every { root.getChild(0) } returns child
+        every { root.text } returns null
+        every { root.contentDescription } returns null
+        every { child.text } returns "其他内容"
+        every { child.contentDescription } returns null
+
+        val r = rule(MatchType.TEXT, text = listOf("跳过"))
+        assertTrue(matcher.matchAll(root, r).isEmpty()) // 无命中返回空列表而非 null
+    }
+
+    @Test
+    fun `match 等价于 matchAll 首个结果（多候选场景）`() {
+        val (child1, _) = twoSkipChildren() // 构造双跳过按钮树
+        val r = rule(MatchType.TEXT, text = listOf("跳过"))
+        assertSame(child1, matcher.match(root, r)) // match 取首个，行为与历史版本一致
+        assertSame(child1, matcher.matchAll(root, r).first()) // 与 matchAll 首个结果一致
+    }
+
+    @Test
+    fun `matchAll OCR 类型返回空列表（由 OcrManager 单独处理）`() {
+        val r = rule(MatchType.OCR)
+        assertTrue(matcher.matchAll(root, r).isEmpty()) // OCR 路径不走控件树匹配
+    }
+
+    @Test
+    fun `matchAll 禁用规则返回空列表`() {
+        twoSkipChildren() // 构造双跳过按钮树
+        val r = rule(MatchType.TEXT, text = listOf("跳过"), enabled = false)
+        assertTrue(matcher.matchAll(root, r).isEmpty()) // 禁用规则不参与匹配
     }
 }

@@ -17,6 +17,9 @@ import com.ltt.gkd.data.rule.RuleRepository // 导入规则仓库
 import com.ltt.gkd.data.subscription.OfficialSource // 导入官方规则源配置（默认订阅源）
 import com.ltt.gkd.data.subscription.SubscriptionStore // 导入订阅源存储
 import com.ltt.gkd.data.subscription.SubscriptionSyncer // 导入订阅同步器（官方源播种后立即同步）
+import com.ltt.gkd.notification.data.NotificationModeStore // 导入拦截模式存储（§10.5 N2-a）
+import com.ltt.gkd.notification.data.NotificationRuleStore // 导入通知规则存储（§10.3 通知管理）
+import com.ltt.gkd.notification.data.NotificationStore // 导入通知历史存储（§10.3 通知管理）
 import com.ltt.gkd.service.ServiceWatchdog // 导入服务看门狗（崩溃自恢复兜底）
 import com.ltt.gkd.util.CrashGuard // 导入崩溃守护（主线程崩溃落盘 + 下次启动提示）
 import com.ltt.gkd.util.Logger // 导入全局日志工具
@@ -66,6 +69,18 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
     lateinit var subscriptions: SubscriptionStore // 声明延迟初始化的订阅源存储属性
         private set // 私有 setter，外部只读
 
+    /** 通知历史存储（§10.3 通知管理：JSONL 持久化 + 内存 StateFlow）。 */
+    lateinit var notificationStore: NotificationStore // 声明延迟初始化的通知历史存储属性
+        private set // 私有 setter，外部只读
+
+    /** 通知过滤规则存储（§10.3 通知管理：DataStore 单键 JSON 数组，UI/服务共用单实例）。 */
+    lateinit var notificationRules: NotificationRuleStore // 声明延迟初始化的通知规则存储属性
+        private set // 私有 setter，外部只读
+
+    /** 拦截模式存储（§10.5 N2-a：内置模式库加载 + 规则组装，UI/服务共用单实例）。 */
+    lateinit var notificationModes: NotificationModeStore // 声明延迟初始化的拦截模式存储属性
+        private set // 私有 setter，外部只读
+
     override fun onCreate() { // 应用启动时回调
         super.onCreate() // 调用父类 onCreate 完成基础初始化
         instance = this // 保存全局单例引用
@@ -76,6 +91,9 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         launchHistory = AppLaunchStore(this) // 初始化应用打开记录存储
         repo = RuleRepository(this) // 初始化全局规则仓库
         subscriptions = SubscriptionStore(this) // 初始化订阅源存储
+        notificationStore = NotificationStore(this) // 初始化通知历史存储（§10.3）
+        notificationRules = NotificationRuleStore(this) // 初始化通知规则存储（§10.3，UI/服务共用单实例）
+        notificationModes = NotificationModeStore(this) // 初始化拦截模式存储（§10.5 N2-a，懒加载内置词库）
         Logger.init(this) // 初始化日志工具
         registerNotificationChannels() // 注册通知渠道
         setupCrashHandler() // 设置全局异常捕获，防止无障碍服务因未处理异常崩溃

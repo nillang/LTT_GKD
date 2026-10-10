@@ -52,6 +52,9 @@ import com.ltt.gkd.data.rule.Rule // 导入规则数据类
 import com.ltt.gkd.data.rule.RuleRepository // 导入规则仓库
 import com.ltt.gkd.data.rule.RuleSet // 导入规则集（序列化/反序列化用）
 import com.ltt.gkd.data.subscription.SubscriptionScheduler // 导入订阅自动更新调度器
+import com.ltt.gkd.notification.service.FoxNotificationListener // 导入通知监听服务（权限检测，§10.3）
+import com.ltt.gkd.notification.ui.NotificationActivity // 导入过滤详情页 Activity（§5.46 改名）
+import com.ltt.gkd.notification.ui.NotificationRecordActivity // 导入拦截记录页 Activity（§5.46）
 import com.ltt.gkd.service.SkipAccessibilityService // 导入跳过无障碍服务
 import com.ltt.gkd.ui.app.AppListActivity // 导入应用列表 Activity
 import com.ltt.gkd.ui.history.HistoryScreen // 导入跳过记录页 Composable
@@ -91,11 +94,16 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                 var serviceOn by remember { // 声明可变状态 serviceOn
                     mutableStateOf(isAccessibilityEnabled()) // 初始值用系统设置状态判断
                 }
+                // 通知访问权限状态（§10.3，ON_RESUME 刷新：从系统"通知使用权"授权页返回即更新设置页横幅）
+                var notifGranted by remember { // 声明可变状态 notifGranted
+                    mutableStateOf(FoxNotificationListener.isPermissionGranted(this@MainActivity)) // 初始检测
+                }
                 val lifecycleOwner = LocalLifecycleOwner.current // 取当前生命周期所有者
                 DisposableEffect(lifecycleOwner) { // 注册生命周期副作用
                     val observer = LifecycleEventObserver { _, e -> // 创建事件观察者
                         if (e == Lifecycle.Event.ON_RESUME) { // 当事件为 ON_RESUME
                             serviceOn = isAccessibilityEnabled() // 刷新服务运行状态
+                            notifGranted = FoxNotificationListener.isPermissionGranted(this@MainActivity) // 刷新通知权限状态（§10.3）
                             // 重新加载规则：重新读取设备应用列表，让"新安装应用"的规则从待激活状态自动进入生效列表
                             app.appScope.launch { repo.reload() } // 异步重载规则（含已安装应用过滤）
                         }
@@ -121,7 +129,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                 LaunchedEffect(Unit) { // 组件挂载即检测
                     crashInfo = CrashGuard.consumeCrash(this@MainActivity) // 读取并清除崩溃标记
                 }
-                crashInfo?.let { info -> // 存在崩溃标记时弹窗
+                crashInfo?.let { _ -> // 存在崩溃标记时弹窗（堆栈内容已消费完毕，仅作存在性判断）
                     AlertDialog( // 提示弹窗
                         onDismissRequest = { crashInfo = null }, // 点外部关闭
                         title = { Text("小狐上次异常退出") }, // 标题
@@ -186,11 +194,23 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                     ) { inner -> // 内容区，inner 为底部栏占位
                         val totalSkip by app.settings.totalSkipCount // 收集累计跳过次数
                             .collectAsState(initial = 0) // 初始值为 0
+                        // 累计拦截通知数（§10.3）：内存历史中拦截动作（静默/清除）的计数
+                        val notifRecords by App.get().notificationStore.records.collectAsState() // 收集通知历史
+                        val totalBlocked = notifRecords.count { // 只计拦截动作
+                            it.action == com.ltt.gkd.notification.data.NotificationStore.ACTION_SILENCED || // 已静默
+                                    it.action == com.ltt.gkd.notification.data.NotificationStore.ACTION_DISMISSED // 已清除
+                        }
                         androidx.compose.foundation.layout.Box(Modifier.padding(inner)) { // 包一层 Box 并消化内边距
                             when (tab) { // 按 Tab 切换页面
                                 0 -> HomeScreen( // 首页
                                     serviceOn = serviceOn, // 服务运行状态
                                     totalSkip = totalSkip, // 累计跳过次数
+                                    totalBlocked = totalBlocked, // 累计拦截通知数（§10.4 任务⑥双支柱）
+                                    onBlockedClick = { // 点击累计拦截 → 拦截记录页（§5.46：查看趋势图/拦截明细/静默来源）
+                                        startActivity( // 跳转拦截记录
+                                            Intent(this@MainActivity, NotificationRecordActivity::class.java) // 目标类
+                                        )
+                                    },
                                     onToggleService = { // 点击电源按钮
                                         startActivity( // 跳转系统无障碍设置
                                             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) // 无障碍设置 Action
@@ -244,6 +264,19 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                         startActivity( // 跳转应用打开记录 Activity
                                             Intent(this@MainActivity, // 当前 Activity 上下文
                                                 AppLaunchActivity::class.java) // 目标类
+                                        )
+                                    },
+                                    notifGranted = notifGranted, // 通知访问权限状态（§10.3）
+                                    onOpenNotifPermission = { // 跳系统"通知使用权"授权页（§10.3）
+                                        startActivity( // 启动系统设置
+                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) // 通知监听授权列表 Action
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈
+                                        )
+                                    },
+                                    onOpenNotifications = { // 打开通知管理页（§10.3）
+                                        startActivity( // 跳转通知管理 Activity
+                                            Intent(this@MainActivity, // 当前 Activity 上下文
+                                                NotificationActivity::class.java) // 目标类
                                         )
                                     }
                                 )
@@ -425,7 +458,7 @@ private fun PillBottomNavigation( // 胶囊形底部导航
                         )
                         Text( // 标签文字
                             item.label, // 文案
-                            fontSize = 12.sp, // 字号
+                            fontSize = 10.sp, // 字号（§5.48：缩小与 24dp 图标视觉协调）
                             color = if (selected) scheme.primary else scheme.outline, // 选中主色，未选中灰色
                             fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold // 选中半粗
                             else androidx.compose.ui.text.font.FontWeight.Normal // 未选中常规

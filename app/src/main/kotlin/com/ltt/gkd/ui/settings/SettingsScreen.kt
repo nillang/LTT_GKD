@@ -75,13 +75,16 @@ import com.ltt.gkd.util.Logger // 导入日志工具
 import kotlinx.coroutines.launch // 导入协程启动
 
 /**
- * 设置（UI v5 ⑥）：基础设置卡片 + 订阅折叠卡片 + 贡献者 + 关于。
+ * 设置（UI v5 ⑥）：基础设置卡片 + 通知管理分区（§10.3）+ 订阅折叠卡片 + 贡献者 + 关于。
  *
  * @param settings 设置存储，提供各项开关与订阅配置的读写。
  * @param serviceOn 无障碍服务是否运行中，控制"无障碍服务"开关状态。
  * @param onOpenAccessibility 点击"无障碍服务"行回调，跳转系统无障碍设置。
  * @param onOpenLogs 点击"日志"行回调，打开日志查看页。
  * @param onOpenWhitelist 点击"应用白名单"行回调，打开应用列表页。
+ * @param notifGranted 通知访问权限是否已授权（ON_RESUME 由 Activity 刷新，从系统授权页返回即更新）。
+ * @param onOpenNotifPermission 点击通知访问引导回调，跳转系统"通知使用权限"设置页。
+ * @param onOpenNotifications 点击"通知管理"入口回调，打开通知管理页（规则/历史/统计）。
  */
 @Composable // 标记为 Composable
 fun SettingsScreen( // 设置主组件
@@ -90,12 +93,16 @@ fun SettingsScreen( // 设置主组件
     onOpenAccessibility: () -> Unit, // 跳无障碍设置
     onOpenLogs: () -> Unit, // 打开日志
     onOpenWhitelist: () -> Unit, // 打开白名单
-    onOpenLaunchHistory: () -> Unit // 打开应用打开记录
+    onOpenLaunchHistory: () -> Unit, // 打开应用打开记录
+    notifGranted: Boolean = false, // 通知访问权限状态（§10.3）
+    onOpenNotifPermission: () -> Unit = {}, // 跳通知使用权限设置（§10.3）
+    onOpenNotifications: () -> Unit = {} // 打开通知管理页（§10.3）
 ) {
     val scope = rememberCoroutineScope() // 协程作用域
     val ocr by settings.ocrEnabled.collectAsState(initial = true) // OCR 兜底
     val sub by settings.subscriptionEnabled.collectAsState(initial = false) // 订阅开关
     val skipNoti by settings.skipNotificationEnabled.collectAsState(initial = false) // 跳过通知
+    val notiMgr by settings.notificationEnabled.collectAsState(initial = false) // 通知管理总开关（§10.3）
     val deviceId by settings.deviceId.collectAsState(initial = "") // 设备 ID
 
     // ---- 文本输入框：用本地状态保证输入流畅，避免 Flow 异步回写导致光标跳开头 ----
@@ -196,6 +203,34 @@ fun SettingsScreen( // 设置主组件
                 subtitle = "查看各应用打开与跳过结果", // 副标题
                 onClick = onOpenLaunchHistory // 点击跳转
             )
+        }
+
+        // ---------- 通知管理（§10.3 第二核心功能） ----------
+        SectionTitle("通知管理") // 分区标题
+        if (notifGranted) { // 已授权：总开关 + 管理页入口
+            SettingsCard { // 卡片容器
+                val dark = isSystemInDarkTheme() // 判断当前是否深色模式
+                ToggleItem( // 通知管理总开关
+                    icon = Icons.Filled.Notifications, // 通知图标
+                    iconBg = if (dark) DarkBlueBadgeBg else BlueBadgeBg, // 蓝色徽章背景（深色适配）
+                    iconTint = if (dark) DarkAccentBlue else AccentBlue, // 蓝色前景（深色适配）
+                    title = "通知管理", // 标题
+                    subtitle = if (notiMgr) "过滤开启中" else "已授权，过滤未开启", // 副标题（授权与开关状态分开表达）
+                    checked = notiMgr, // 开关状态
+                    onCheckedChange = { v -> scope.launch { settings.setNotificationEnabled(v) } } // 直接写开关（已授权无需跳转）
+                )
+                CardDivider() // 分隔线
+                ClickItem( // 通知管理页入口
+                    icon = Icons.Filled.History, // 历史图标
+                    iconBg = MaterialTheme.colorScheme.secondaryContainer, // 次容器色
+                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer, // 次容器前景
+                    title = "通知过滤与历史", // 标题
+                    subtitle = "过滤规则、拦截历史与统计", // 副标题
+                    onClick = onOpenNotifications // 打开通知管理页
+                )
+            }
+        } else { // 未授权：醒目引导横幅（复用保活横幅的警告样式，v5 设计语言）
+            NotifPermissionBanner(onClick = onOpenNotifPermission) // 点击跳系统"通知使用权限"页
         }
 
         // ---------- 后台保活引导 ----------
@@ -410,6 +445,46 @@ private fun KeepAliveBanner(onClick: () -> Unit) { // 保活引导横幅
             }
             Text( // 说明
                 "服务可能被系统回收。建议：最近任务给小狐加锁、允许后台活动与自启动。点击前往开启。", // 文案
+                fontSize = 13.sp, // 字号
+                color = if (dark) Color(0xFFFFD6CC) else OnWarningContainer, // 前景色（深色适配）
+                lineHeight = 18.sp // 行高
+            )
+        }
+    }
+}
+
+/**
+ * 通知访问权限未授权时的醒目引导横幅（§10.3）：粉桃色警告样式，与 KeepAliveBanner 同款 v5 设计语言。
+ *
+ * 文案强调两点：① 通知管理是新核心功能（营销推送过滤）；② 授权入口在系统"通知使用权"页。
+ * 点击整体跳转系统设置；授权返回后 ON_RESUME 刷新，横幅自动替换为总开关卡片。
+ */
+@Composable // 标记为 Composable
+private fun NotifPermissionBanner(onClick: () -> Unit) { // 通知权限引导横幅
+    val dark = isSystemInDarkTheme() // 深色模式判断
+    Surface( // 横幅容器
+        color = if (dark) Color(0xFF5D1F10) else WarningContainer, // 粉桃色背景（深色模式适配，与 KeepAliveBanner 一致）
+        shape = RoundedCornerShape(16.dp), // 大圆角
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick) // 占满 + 整体可点击
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { // 内容列
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { // 标题行
+                Icon( // 信息图标
+                    Icons.Filled.Notifications, // 通知图标
+                    contentDescription = null, // 无障碍描述留空
+                    tint = if (dark) Color(0xFFFFB59D) else OnWarningContainer, // 前景色（深色适配）
+                    modifier = Modifier.size(20.dp) // 尺寸
+                )
+                Text( // 标题
+                    "通知管理未开启", // 文案
+                    fontSize = 15.sp, // 字号
+                    fontWeight = FontWeight.Bold, // 加粗
+                    color = if (dark) Color(0xFFFFB59D) else OnWarningContainer // 前景色（深色适配）
+                )
+            }
+            Text( // 说明
+                "授权通知使用权后，可自动过滤营销推送并统计通知情况。" + // 功能价值
+                        "所有内容仅本地处理，绝不上传。点击前往开启。", // 隐私承诺 + 行动引导
                 fontSize = 13.sp, // 字号
                 color = if (dark) Color(0xFFFFD6CC) else OnWarningContainer, // 前景色（深色适配）
                 lineHeight = 18.sp // 行高

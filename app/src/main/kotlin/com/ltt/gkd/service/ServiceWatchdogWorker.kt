@@ -8,6 +8,7 @@ import android.content.Context // 导入 Context
 import android.content.Intent // 导入 Intent，跳转系统无障碍设置
 import android.provider.Settings // 导入 Settings，跳转无障碍设置页
 import androidx.core.app.NotificationCompat // 导入 NotificationCompat，构造通知
+import androidx.core.app.NotificationManagerCompat // 导入 NotificationManagerCompat，通知访问授权列表检测（§10.4 任务⑦）
 import androidx.work.CoroutineWorker // 导入协程 Worker
 import androidx.work.ExistingPeriodicWorkPolicy // 导入周期任务复用策略
 import androidx.work.ExistingWorkPolicy // 导入一次性任务复用策略（快速复核，§5.40 E1）
@@ -17,9 +18,11 @@ import androidx.work.WorkManager // 导入 WorkManager 入口
 import androidx.work.WorkerParameters // 导入 Worker 参数
 import com.ltt.gkd.App // 导入 App，取通知渠道 ID
 import com.ltt.gkd.R // 导入 R，通知文案资源
+import com.ltt.gkd.notification.service.FoxNotificationListener // 导入通知监听服务（掉绑检测，§10.4 任务⑦）
 import com.ltt.gkd.util.Logger // 导入日志工具
 // SkipAccessibilityService 与本文件同包（com.ltt.gkd.service），无需 import
 import kotlinx.coroutines.delay // 导入 delay，双重确认前的宽限等待
+import kotlinx.coroutines.flow.first // 导入 first，读通知管理总开关首值（§10.4 任务⑦）
 import java.util.concurrent.TimeUnit // 导入时间单位
 
 /**
@@ -52,6 +55,8 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
     const val QUICK_CHECK_NAME = "service_watchdog_quick" // 唯一快速复核任务名
     /** 恢复引导通知的固定 ID。 */
     private const val NOTIFY_ID = 2001 // 固定通知 ID 常量
+    /** 通知监听掉绑引导通知的固定 ID（§10.4 任务⑦，独立 ID 与无障碍提醒并存不覆盖）。 */
+    private const val NOTIFY_ID_NOTIF = 2002 // 通知监听提醒固定 ID
     /** 恢复通知最小重复间隔（毫秒，§5.40 E1）：亮屏也会触发检查，防频繁解锁重复打扰；周期 Worker 15 分钟不受影响。 */
     private const val NOTIFY_MIN_INTERVAL_MS = 5 * 60 * 1000L // 5 分钟内只提醒一次
     /** 上次发送恢复通知的时间戳（毫秒，§5.40 E1）。 */
@@ -102,37 +107,75 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
 
     /**
      * 执行一次掉绑检查，确认掉绑则发送恢复引导通知。
+     * 覆盖两个服务（§10.4 任务⑦ 扩展）：
+     * 1. 无障碍服务（原有逻辑）：instance 在连即正常；
+     * 2. 通知监听服务（新增）：仅当用户已开启通知管理总开关且系统授权列表含本包，
+     *    而监听 instance 为 null 时才视为掉绑（未开启/未授权不打扰）。
      * 全程兜底不抛异常，看门狗自身绝不干扰业务。
      */
     suspend fun checkOnce(ctx: Context) { // 检查入口（挂起，含宽限等待）
         runCatching { // 全程兜底
             if (SkipAccessibilityService.instance != null) { // 服务在连
                 Logger.d("看门狗检查：服务在连，无需提醒") // §5.40 C2 静默路径可观测
-                return // 一切正常
+            } else { // 无障碍服务不在连，走完整检查链
+                if (isServiceBoundRuntime(ctx)) { // 运行时列表仍含本服务（OPPO 接口可能不可靠）
+                    Logger.d("看门狗检查：运行时列表仍含本服务，不提醒") // §5.40 C2 静默路径可观测
+                } else { // 两侧均不在连，进入宽限复查
+                    delay(3_000L) // 宽限 3 秒：进程刚被拉起时服务绑定可能滞后，避免误报
+                    if (SkipAccessibilityService.instance != null) { // 宽限后已连上
+                        Logger.d("看门狗检查：宽限后服务已连上，不提醒") // §5.40 C2 静默路径可观测
+                    } else if (isServiceBoundRuntime(ctx)) { // 宽限后运行时已恢复
+                        Logger.d("看门狗检查：宽限后运行时已恢复，不提醒") // §5.40 C2 静默路径可观测
+                    } else { // 确认掉绑，发引导通知
+                        // §5.40 E1：亮屏/解锁也触发检查，5 分钟内只提醒一次，防止频繁解锁重复打扰
+                        val now = System.currentTimeMillis() // 当前时间
+                        if (now - lastNotifyAt < NOTIFY_MIN_INTERVAL_MS) { // 间隔内已提醒过
+                            Logger.d("看门狗检查：5 分钟内已提醒过，跳过") // §5.40 C2 静默路径可观测
+                        } else { // 冷却已过
+                            lastNotifyAt = now // 更新上次提醒时间
+                            Logger.w("看门狗：服务未运行（无论用户关闭或系统移除），发送恢复引导通知") // 记录掉绑事件
+                            sendRecoverNotification(ctx) // 发送引导通知
+                        }
+                    }
+                }
             }
-            if (isServiceBoundRuntime(ctx)) { // 运行时列表仍含本服务（OPPO 接口可能不可靠）
-                Logger.d("看门狗检查：运行时列表仍含本服务，不提醒") // §5.40 C2 静默路径可观测
-                return // 正向佐证成立则不打扰
-            }
-            delay(3_000L) // 宽限 3 秒：进程刚被拉起时服务绑定可能滞后，避免误报
-            if (SkipAccessibilityService.instance != null) { // 宽限后已连上
-                Logger.d("看门狗检查：宽限后服务已连上，不提醒") // §5.40 C2 静默路径可观测
-                return // 已连上则不打扰
-            }
-            if (isServiceBoundRuntime(ctx)) { // 宽限后运行时已恢复
-                Logger.d("看门狗检查：宽限后运行时已恢复，不提醒") // §5.40 C2 静默路径可观测
-                return // 运行时已恢复则不打扰
-            }
-            // §5.40 E1：亮屏/解锁也触发检查，5 分钟内只提醒一次，防止频繁解锁重复打扰
-            val now = System.currentTimeMillis() // 当前时间
-            if (now - lastNotifyAt < NOTIFY_MIN_INTERVAL_MS) { // 间隔内已提醒过
-                Logger.d("看门狗检查：5 分钟内已提醒过，跳过") // §5.40 C2 静默路径可观测
-                return // 跳过本次通知
-            }
-            lastNotifyAt = now // 更新上次提醒时间
-            Logger.w("看门狗：服务未运行（无论用户关闭或系统移除），发送恢复引导通知") // 记录掉绑事件
-            sendRecoverNotification(ctx) // 发送引导通知
+            // ---- 通知监听掉绑检查（§10.4 任务⑦，与无障碍检查共用 5 分钟防骚扰冷却） ----
+            checkNotificationListener(ctx) // 通知监听段（内部自带完整护栏）
         }.onFailure { Logger.w("看门狗检查异常", it) } // 异常记录日志
+    }
+
+    /**
+     * 通知监听掉绑检查（§10.4 任务⑦）。
+     *
+     * 判定条件（三者同时满足才提醒）：
+     * 1. 用户已开启"通知管理"总开关（未开启不打扰——功能未启用不存在"掉绑"概念）；
+     * 2. 系统通知访问授权列表含本包（用户没撤销授权，是系统解绑/进程被杀导致掉线）；
+     * 3. 监听服务实例为 null（宽限 3 秒复查后仍不在连）。
+     *
+     * 提醒复用 [lastNotifyAt] 冷却（与无障碍共用 5 分钟防骚扰）与独立通知 ID。
+     */
+    private suspend fun checkNotificationListener(ctx: Context) { // 通知监听掉绑检查
+        // 条件 1：总开关未开启直接返回（未启用功能不提醒）
+        if (!App.get().settings.notificationEnabled.first()) return // 功能未启用
+        // 条件 3（先查实例，在连直接返回）：监听在连
+        if (FoxNotificationListener.instance != null) return // 一切正常
+        // 条件 2：系统授权列表不含本包（用户主动撤销）不提醒
+        if (!NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)) return // 未授权不打扰
+        // 三条件初步满足，宽限 3 秒复查（授权后/进程拉起瞬间绑定可能滞后）
+        delay(3_000L) // 宽限等待
+        if (FoxNotificationListener.instance != null) { // 宽限后已连上
+            Logger.d("看门狗检查：通知监听宽限后已连上，不提醒") // 静默路径可观测
+            return // 正常
+        }
+        // 确认掉绑，冷却检查（与无障碍掉绑共用 lastNotifyAt，防两类提醒叠加打扰）
+        val now = System.currentTimeMillis() // 当前时间
+        if (now - lastNotifyAt < NOTIFY_MIN_INTERVAL_MS) { // 冷却内
+            Logger.d("看门狗检查：通知监掉绑提醒在冷却内，跳过") // 静默路径可观测
+            return // 跳过
+        }
+        lastNotifyAt = now // 更新上次提醒时间
+        Logger.w("看门狗：通知监听已断开（已授权且开关开启），发送恢复引导通知") // 记录掉绑事件
+        sendNotifRecoverNotification(ctx) // 发送通知监听引导通知
     }
 
     /** AccessibilityManager 运行时已启用服务列表中是否包含本服务（真正绑定成功的标志）。 */
@@ -164,6 +207,31 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
             .setPriority(NotificationCompat.PRIORITY_HIGH) // 高优先级（兼容 8.0 以下）
             .build() // 构建通知
         runCatching { nm.notify(NOTIFY_ID, n) } // 固定 ID 发送，覆盖旧通知不堆积
+    }
+
+    /**
+     * 发送"通知监听已断开"高优先级通知（§10.4 任务⑦），点击直达系统通知使用权设置页。
+     */
+    private fun sendNotifRecoverNotification(ctx: Context) { // 发送通知监听恢复通知方法
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return // 取通知管理器
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply { // 直达系统通知使用权列表
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK // 新任务栈（后台上下文无界面，必须）
+        }
+        val pi = PendingIntent.getActivity( // 构造点击跳转
+            ctx, 1002, intent, // requestCode 独立于无障碍提醒（1001）
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT // Android 12+ 必须不可变
+        )
+        val n = NotificationCompat.Builder(ctx, App.CHANNEL_WATCHDOG) // 复用看门狗渠道（高重要性）
+            .setContentTitle(ctx.getString(R.string.notification_notif_watchdog_title)) // 标题
+            .setContentText(ctx.getString(R.string.notification_notif_watchdog_text)) // 正文
+            .setStyle(NotificationCompat.BigTextStyle() // 大文本样式，完整展示说明
+                .bigText(ctx.getString(R.string.notification_notif_watchdog_text))) // 正文
+            .setSmallIcon(android.R.drawable.stat_sys_warning) // 警告样式小图标
+            .setContentIntent(pi) // 点击跳转通知使用权设置
+            .setAutoCancel(true) // 点击后自动消失
+            .setPriority(NotificationCompat.PRIORITY_HIGH) // 高优先级（兼容 8.0 以下）
+            .build() // 构建通知
+        runCatching { nm.notify(NOTIFY_ID_NOTIF, n) } // 固定 ID 发送，覆盖旧通知不堆积
     }
 }
 

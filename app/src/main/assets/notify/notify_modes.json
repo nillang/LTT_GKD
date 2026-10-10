@@ -1,0 +1,573 @@
+{
+  "version": 8,
+  "modes": [
+    {
+      "id": "smart",
+      "name": "智能模式",
+      "description": "推荐：只拦截高置信营销推送（电商促销/会员营销），误杀率极低",
+      "rules": [
+        {
+          "id": "preset_smart_ecommerce",
+          "name": "电商促销推送",
+          "keywords": [
+            "优惠券",
+            "红包",
+            "秒杀",
+            "限时抢购",
+            "满减",
+            "砍价",
+            "拼团",
+            "百亿补贴",
+            "领券",
+            "券后",
+            "抢购",
+            "免单",
+            "速抢"
+          ],
+          "priority": 100,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_member",
+          "name": "会员营销推送",
+          "keywords": [
+            "开通会员",
+            "会员日",
+            "积分兑换",
+            "积分清零",
+            "会员特权"
+          ],
+          "priority": 90,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_xhs_content",
+          "name": "小红书内容推荐",
+          "packageName": "com.xingin.xhs",
+          "channelId": "content_recommend",
+          "priority": 95,
+          "action": "SILENCE",
+          "keywords": []
+        },
+        {
+          "id": "preset_smart_life",
+          "name": "本地生活营销推送",
+          "keywords": [
+            "看房",
+            "租房",
+            "房源",
+            "换机推荐"
+          ],
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_anjuke",
+          "name": "安居客房源推送",
+          "packageName": "com.anjuke.android.app",
+          "keywords": [],
+          "priority": 120,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_wechat_content",
+          "name": "微信内容推送",
+          "packageName": "com.tencent.mm",
+          "channelId": "CONTENT",
+          "keywords": [],
+          "priority": 96,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_wechat_marketing",
+          "name": "微信运营活动",
+          "packageName": "com.tencent.mm",
+          "channelId": "MARKETING",
+          "keywords": [],
+          "priority": 96,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_xhs_social",
+          "name": "小红书社交推荐",
+          "packageName": "com.xingin.xhs",
+          "channelId": "social_recommend",
+          "priority": 94,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_bili_ad",
+          "name": "B站广告推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_channel_ad",
+          "priority": 78,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_qq_thirdpush",
+          "name": "QQ第三方推送",
+          "packageName": "com.tencent.mobileqq",
+          "channelId": "CHANNEL_ID_THIRD_PUSH_MSG",
+          "priority": 82,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_music_heytap",
+          "name": "系统音乐营销推送",
+          "packageName": "com.heytap.music",
+          "channelId": "Heytap PUSH",
+          "priority": 88,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_music_allsaints",
+          "name": "系统音乐营销SDK",
+          "packageName": "com.heytap.music",
+          "channelId": "default_notification_channel_allsaints",
+          "priority": 88,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_music_live",
+          "name": "系统音乐直播推送",
+          "packageName": "com.heytap.music",
+          "channelId": "20230524",
+          "priority": 86,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_oplus_content",
+          "name": "OPPO内容推送分类",
+          "channelId": "push_oplus_category_content",
+          "keywords": [],
+          "priority": 75,
+          "action": "SILENCE"
+        }
+      ]
+    },
+    {
+      "id": "standard",
+      "name": "标准模式",
+      "description": "更安静：智能模式全部 + 签到提醒 / 抽奖 / 热点内容推送",
+      "rules": [
+        {
+          "id": "preset_std_ecommerce",
+          "name": "电商促销推送",
+          "keywords": [
+            "优惠券",
+            "红包",
+            "秒杀",
+            "限时抢购",
+            "满减",
+            "砍价",
+            "拼团",
+            "百亿补贴",
+            "领券",
+            "券后",
+            "抢购",
+            "免单",
+            "速抢"
+          ],
+          "priority": 100,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_std_member",
+          "name": "会员营销推送",
+          "keywords": [
+            "开通会员",
+            "会员日",
+            "积分兑换",
+            "积分清零",
+            "会员特权"
+          ],
+          "priority": 90,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_std_signin",
+          "name": "签到拉活提醒",
+          "keywords": [
+            "签到",
+            "打卡领",
+            "每日领取",
+            "签到有礼"
+          ],
+          "priority": 80,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_std_content",
+          "name": "内容热点推送",
+          "keywords": [
+            "热搜",
+            "上新",
+            "别错过",
+            "活动开始",
+            "手慢无",
+            "仅剩"
+          ],
+          "priority": 70,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_std_xhs_content",
+          "name": "小红书内容推荐",
+          "packageName": "com.xingin.xhs",
+          "channelId": "content_recommend",
+          "priority": 95,
+          "action": "SILENCE",
+          "keywords": []
+        },
+        {
+          "id": "preset_standard_life",
+          "name": "本地生活营销推送",
+          "keywords": [
+            "看房",
+            "租房",
+            "房源",
+            "换机推荐",
+            "勋章",
+            "抽免单"
+          ],
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_standard_anjuke",
+          "name": "安居客房源推送",
+          "packageName": "com.anjuke.android.app",
+          "keywords": [],
+          "priority": 120,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_standard_wechat_content",
+          "name": "微信内容推送",
+          "packageName": "com.tencent.mm",
+          "channelId": "CONTENT",
+          "keywords": [],
+          "priority": 96,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_standard_wechat_marketing",
+          "name": "微信运营活动",
+          "packageName": "com.tencent.mm",
+          "channelId": "MARKETING",
+          "keywords": [],
+          "priority": 96,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_xhs_social",
+          "name": "小红书社交推荐",
+          "packageName": "com.xingin.xhs",
+          "channelId": "social_recommend",
+          "priority": 94,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_bili_ad",
+          "name": "B站广告推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_channel_ad",
+          "priority": 78,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_qq_thirdpush",
+          "name": "QQ第三方推送",
+          "packageName": "com.tencent.mobileqq",
+          "channelId": "CHANNEL_ID_THIRD_PUSH_MSG",
+          "priority": 82,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_music_heytap",
+          "name": "系统音乐营销推送",
+          "packageName": "com.heytap.music",
+          "channelId": "Heytap PUSH",
+          "priority": 88,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_music_allsaints",
+          "name": "系统音乐营销SDK",
+          "packageName": "com.heytap.music",
+          "channelId": "default_notification_channel_allsaints",
+          "priority": 88,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_music_live",
+          "name": "系统音乐直播推送",
+          "packageName": "com.heytap.music",
+          "channelId": "20230524",
+          "priority": 86,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_oplus_content",
+          "name": "OPPO内容推送分类",
+          "channelId": "push_oplus_category_content",
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_alipay_sub",
+          "name": "支付宝订阅消息",
+          "packageName": "com.eg.android.AlipayGphone",
+          "channelId": "alipay_subscription",
+          "priority": 84,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_pdd_spike",
+          "name": "拼多多秒杀",
+          "packageName": "com.xunmeng.pinduoduo",
+          "channelId": "spike",
+          "priority": 82,
+          "action": "SILENCE"
+        }
+      ]
+    },
+    {
+      "id": "strict",
+      "name": "严格模式",
+      "description": "极致清净：标准模式全部 + 营销话术扩展词，可能误杀部分有用通知",
+      "warnings": "严格模式拦截范围较大，部分有用的活动/服务通知可能被静默。验证码、支付、订单、快递类通知已强制保护不受影响。确定开启吗？",
+      "rules": [
+        {
+          "id": "preset_strict_ecommerce",
+          "name": "电商促销推送",
+          "keywords": [
+            "优惠券",
+            "红包",
+            "秒杀",
+            "限时抢购",
+            "满减",
+            "砍价",
+            "拼团",
+            "百亿补贴",
+            "领券",
+            "券后",
+            "抢购",
+            "免单",
+            "速抢"
+          ],
+          "priority": 100,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_member",
+          "name": "会员营销推送",
+          "keywords": [
+            "开通会员",
+            "会员日",
+            "积分兑换",
+            "积分清零",
+            "会员特权"
+          ],
+          "priority": 90,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_signin",
+          "name": "签到拉活提醒",
+          "keywords": [
+            "签到",
+            "打卡领",
+            "每日领取",
+            "签到有礼"
+          ],
+          "priority": 80,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_content",
+          "name": "内容热点推送",
+          "keywords": [
+            "热搜",
+            "上新",
+            "别错过",
+            "活动开始",
+            "手慢无",
+            "仅剩"
+          ],
+          "priority": 70,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_marketing",
+          "name": "营销话术扩展",
+          "keywords": [
+            "最后一天",
+            "倒计时",
+            "爆款",
+            "大促",
+            "福利",
+            "补贴",
+            "补贴券",
+            "必抢",
+            "清单好物"
+          ],
+          "priority": 60,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_xhs_content",
+          "name": "小红书内容推荐",
+          "packageName": "com.xingin.xhs",
+          "channelId": "content_recommend",
+          "priority": 95,
+          "action": "SILENCE",
+          "keywords": []
+        },
+        {
+          "id": "preset_strict_life",
+          "name": "本地生活营销推送",
+          "keywords": [
+            "看房",
+            "租房",
+            "房源",
+            "换机推荐",
+            "勋章",
+            "抽免单"
+          ],
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_anjuke",
+          "name": "安居客房源推送",
+          "packageName": "com.anjuke.android.app",
+          "keywords": [],
+          "priority": 120,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_wechat_content",
+          "name": "微信内容推送",
+          "packageName": "com.tencent.mm",
+          "channelId": "CONTENT",
+          "keywords": [],
+          "priority": 96,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_wechat_marketing",
+          "name": "微信运营活动",
+          "packageName": "com.tencent.mm",
+          "channelId": "MARKETING",
+          "keywords": [],
+          "priority": 96,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_xhs_social",
+          "name": "小红书社交推荐",
+          "packageName": "com.xingin.xhs",
+          "channelId": "social_recommend",
+          "priority": 94,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_bili_ad",
+          "name": "B站广告推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_channel_ad",
+          "priority": 78,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_qq_thirdpush",
+          "name": "QQ第三方推送",
+          "packageName": "com.tencent.mobileqq",
+          "channelId": "CHANNEL_ID_THIRD_PUSH_MSG",
+          "priority": 82,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_music_heytap",
+          "name": "系统音乐营销推送",
+          "packageName": "com.heytap.music",
+          "channelId": "Heytap PUSH",
+          "priority": 88,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_music_allsaints",
+          "name": "系统音乐营销SDK",
+          "packageName": "com.heytap.music",
+          "channelId": "default_notification_channel_allsaints",
+          "priority": 88,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_music_live",
+          "name": "系统音乐直播推送",
+          "packageName": "com.heytap.music",
+          "channelId": "20230524",
+          "priority": 86,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_oplus_content",
+          "name": "OPPO内容推送分类",
+          "channelId": "push_oplus_category_content",
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_alipay_sub",
+          "name": "支付宝订阅消息",
+          "packageName": "com.eg.android.AlipayGphone",
+          "channelId": "alipay_subscription",
+          "priority": 84,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_pdd_spike",
+          "name": "拼多多秒杀",
+          "packageName": "com.xunmeng.pinduoduo",
+          "channelId": "spike",
+          "priority": 82,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_oplus_mild",
+          "name": "OPPO弱提醒分类",
+          "channelId": "push_oplus_category_mild",
+          "priority": 65,
+          "action": "SILENCE"
+        }
+      ]
+    }
+  ]
+}

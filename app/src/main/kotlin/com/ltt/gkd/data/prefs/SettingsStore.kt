@@ -40,6 +40,15 @@ class SettingsStore(private val context: Context) {  // 设置存储类
     val subscriptionIntervalHours: Flow<Int> = context.dataStore.data.map { it[KEY_SUB_INTERVAL] ?: 24 }  // 更新间隔 Flow，默认 24 小时
     /** 跳过成功后是否发送通知。 */
     val skipNotificationEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTI_SKIP] ?: false }  // 跳过通知开关 Flow，默认 false
+    /** 通知管理总开关（§10.3）：关闭后监听服务不再执行任何过滤动作。 */
+    val notificationEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTI_MGR] ?: false }  // 通知管理总开关 Flow，默认 false（用户显式开启）
+    suspend fun setNotificationEnabled(enabled: Boolean) = context.dataStore.edit { it[KEY_NOTI_MGR] = enabled }  // 设置通知管理总开关方法
+    /** 当前拦截模式 ID（§10.5 N2-a）：smart / standard / strict；默认智能模式（§5.46 观察模式移除）。 */
+    val notificationMode: Flow<String> = context.dataStore.data.map { prefs ->  // 当前模式 Flow
+        val stored = prefs[KEY_NOTI_MODE]  // 读存量值
+        if (stored.isNullOrEmpty() || stored == "observe") "smart" else stored  // 空值或已移除的观察模式 → 迁移智能（§5.46）
+    }
+    suspend fun setNotificationMode(modeId: String) = context.dataStore.edit { it[KEY_NOTI_MODE] = modeId }  // 设置当前模式方法
     /** 累计跳过总次数（仅增不减，除非用户手动重置）。 */
     val totalSkipCount: Flow<Int> = context.dataStore.data.map { it[KEY_TOTAL_SKIP] ?: 0 }  // 累计跳过次数 Flow，默认 0
 
@@ -113,6 +122,8 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_SUB_URL = stringPreferencesKey("subscription_url")  // 订阅 URL 键
         private val KEY_SUB_INTERVAL = intPreferencesKey("subscription_interval_hours")  // 更新间隔键
         private val KEY_NOTI_SKIP = booleanPreferencesKey("skip_notification_enabled")  // 跳过通知开关键
+        private val KEY_NOTI_MGR = booleanPreferencesKey("notification_manager_enabled")  // 通知管理总开关键（§10.3）
+        private val KEY_NOTI_MODE = stringPreferencesKey("notification_mode")  // 当前拦截模式键（§10.5 N2-a）
         private val KEY_TOTAL_SKIP = intPreferencesKey("total_skip_count")  // 累计跳过次数键
         private val KEY_OFFICIAL_SEEDED = booleanPreferencesKey("official_source_seeded")  // 官方源播种标记键
         private val KEY_DISABLED_RULES = stringSetPreferencesKey("disabled_rule_ids")  // 禁用规则 ID 集合键

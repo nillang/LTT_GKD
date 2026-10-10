@@ -42,13 +42,15 @@ import androidx.compose.ui.unit.dp // 导入 dp 单位
 import androidx.compose.ui.unit.sp // 导入 sp 单位
 
 /**
- * 首页（UI v5）：居中超大电源按钮 + 底部累计跳过统计。
+ * 首页（UI v5）：居中超大电源按钮 + 底部"累计跳过 + 累计拦截"双统计（§10.4 任务⑥双支柱）。
  *
  * - 服务开：primary 实心圆 + 脉冲扩散环
  * - 服务关：白底灰边圆
+ * - 底部双统计：左"累计跳过"（广告跳过支柱）、右"累计拦截"（通知管理支柱，§10.3）
  *
  * @param serviceOn 无障碍服务是否运行中，决定按钮样式与底部按钮可用状态。
- * @param totalSkip 累计跳过次数，显示在底部大数字位置。
+ * @param totalSkip 累计跳过次数，显示在底部左侧大数字位置。
+ * @param totalBlocked 累计拦截通知数（§10.3 通知管理），显示在底部右侧大数字位置。
  * @param onToggleService 点击电源按钮回调，通常跳转系统无障碍设置页。
  * @param onViewHistory 点击"查看"回调，进入跳过记录页。
  * @param onResetTotal 点击"重置"回调，清零累计跳过次数。
@@ -60,7 +62,9 @@ fun HomeScreen( // 首页主组件
     totalSkip: Int, // 累计跳过次数
     onToggleService: () -> Unit, // 点击电源按钮回调
     onViewHistory: () -> Unit, // 查看历史回调
-    onResetTotal: () -> Unit // 重置累计回调
+    onResetTotal: () -> Unit, // 重置累计回调
+    totalBlocked: Int = 0, // 累计拦截通知数（§10.3，默认 0 兼容旧调用方）
+    onBlockedClick: () -> Unit = {} // 点击"累计拦截"回调（§5.46：跳通知管理页查看趋势/明细）
 ) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { // 全屏背景
 
@@ -109,18 +113,38 @@ fun HomeScreen( // 首页主组件
             horizontalAlignment = Alignment.CenterHorizontally, // 子项水平居中
             verticalArrangement = Arrangement.spacedBy(10.dp) // 垂直间距
         ) {
-            Text( // 累计大数字
-                text = formatNumber(totalSkip), // 千分位格式化
-                fontSize = 28.sp, // 大号字
-                fontWeight = FontWeight.Bold, // 加粗
-                color = if (serviceOn) MaterialTheme.colorScheme.primary // 服务开启用主色
-                else MaterialTheme.colorScheme.outline // 否则用描边色
-            )
-            Text( // 累计跳过标签
-                "累计跳过", // 文案
-                fontSize = 11.sp, // 小号字
-                color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) { // 双支柱统计并列（§10.4 任务⑥）
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { // 左：累计跳过（广告跳过支柱）
+                    Text( // 累计大数字
+                        text = formatNumber(totalSkip), // 千分位格式化
+                        fontSize = 28.sp, // 大号字
+                        fontWeight = FontWeight.Bold, // 加粗
+                        color = if (serviceOn) MaterialTheme.colorScheme.primary // 服务开启用主色
+                        else MaterialTheme.colorScheme.outline // 否则用描边色
+                    )
+                    Text( // 累计跳过标签
+                        "累计跳过", // 文案
+                        fontSize = 11.sp, // 小号字
+                        color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                    )
+                }
+                Column( // 右：累计拦截（通知管理支柱，§10.3；§5.46 点击进入通知管理页）
+                    horizontalAlignment = Alignment.CenterHorizontally, // 居中
+                    modifier = Modifier.clickable { onBlockedClick() } // 点击跳转通知管理
+                ) {
+                    Text( // 累计拦截大数字
+                        text = formatNumber(totalBlocked), // 千分位格式化
+                        fontSize = 28.sp, // 大号字
+                        fontWeight = FontWeight.Bold, // 加粗
+                        color = MaterialTheme.colorScheme.tertiary // 第三色区分支柱（v5 深青绿系）
+                    )
+                    Text( // 累计拦截标签
+                        "累计拦截 ›", // 文案（箭头示意可点击）
+                        fontSize = 11.sp, // 小号字
+                        color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                    )
+                }
+            }
             Spacer(Modifier.height(2.dp)) // 留一点间距
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { // 按钮横向容器
                 MiniPillButton( // 查看按钮
