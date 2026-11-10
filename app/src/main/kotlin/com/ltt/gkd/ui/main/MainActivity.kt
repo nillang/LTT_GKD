@@ -1,75 +1,79 @@
-package com.ltt.gkd.ui.main // 声明包名，对应主界面目录
+﻿package com.ltt.gkd.ui.main
 
-import android.content.Intent // 导入 Intent，用于跳转 Activity
-import android.net.Uri // 导入 Uri，用于文件选择返回的 URI
-import android.os.Bundle // 导入 Bundle，用于保存/恢复状态
-import android.provider.Settings // 导入系统 Settings，用于跳转无障碍设置页
-import android.view.accessibility.AccessibilityManager // 导入无障碍管理器，检测服务启用状态
-import android.widget.Toast // 导入 Toast，用于底部短提示
-import androidx.activity.ComponentActivity // 导入 ComponentActivity，Jetpack Activity 基类
-import androidx.activity.compose.BackHandler // 导入 BackHandler，拦截系统返回键
-import androidx.activity.compose.rememberLauncherForActivityResult // 导入 Compose 中启动 Activity 结果的辅助函数
-import androidx.activity.compose.setContent // 导入 setContent，挂载 Compose 树
-import androidx.activity.result.contract.ActivityResultContracts // 导入标准 Activity 结果契约
-import androidx.compose.foundation.background // 导入背景修饰符
-import androidx.compose.foundation.clickable // 导入点击修饰符
-import androidx.compose.foundation.layout.Arrangement // 导入排列方向
-import androidx.compose.foundation.layout.Box // 导入 Box 容器
-import androidx.compose.foundation.layout.Column // 导入 Column 纵向容器
-import androidx.compose.foundation.layout.Row // 导入 Row 横向容器
-import androidx.compose.foundation.layout.fillMaxWidth // 导入填满宽度修饰符
-import androidx.compose.foundation.layout.padding // 导入 padding 修饰符
-import androidx.compose.foundation.layout.size // 导入 size 修饰符
-import androidx.compose.foundation.shape.RoundedCornerShape // 导入圆角形状
-import androidx.compose.material.icons.Icons // 导入 Material 图标集合
-import androidx.compose.material.icons.automirrored.filled.List // 导入自动镜像的列表图标
-import androidx.compose.material.icons.filled.Home // 导入首页图标
-import androidx.compose.material.icons.filled.Settings // 导入设置图标
-import androidx.compose.material3.AlertDialog // 导入 AlertDialog，崩溃恢复提示弹窗
-import androidx.compose.material3.Icon // 导入 Icon 组件
-import androidx.compose.material3.MaterialTheme // 导入 MaterialTheme，访问颜色/字体/形状
-import androidx.compose.material3.Scaffold // 导入 Scaffold，提供页面骨架
-import androidx.compose.material3.Surface // 导入 Surface 容器
-import androidx.compose.material3.Text // 导入 Text 组件
-import androidx.compose.material3.TextButton // 导入 TextButton，弹窗按钮
-import androidx.compose.runtime.DisposableEffect // 导入 DisposableEffect，生命周期相关副作用
-import androidx.compose.runtime.LaunchedEffect // 导入 LaunchedEffect，挂载时启动协程
-import androidx.compose.runtime.collectAsState // 导入 collectAsState，把 Flow 收集为 Compose 状态
-import androidx.compose.runtime.getValue // 导入 getValue 操作符重载，支持 by 委托
-import androidx.compose.runtime.mutableIntStateOf // 导入可变 Int 状态
-import androidx.compose.runtime.mutableStateOf // 导入可变状态
-import androidx.compose.runtime.remember // 导入 remember，跨重组保留状态
-import androidx.compose.runtime.setValue // 导入 setValue 操作符重载
-import androidx.compose.ui.Alignment // 导入对齐方式
-import androidx.compose.ui.Modifier // 导入 Modifier 修饰符
-import androidx.compose.ui.unit.dp // 导入 dp 单位
-import androidx.compose.ui.unit.sp // 导入 sp 单位
-import androidx.lifecycle.Lifecycle // 导入生命周期枚举
-import androidx.lifecycle.LifecycleEventObserver // 导入生命周期事件观察者
-import androidx.lifecycle.compose.LocalLifecycleOwner // 导入当前生命周期所有者
-import com.ltt.gkd.App // 导入应用入口类
-import com.ltt.gkd.data.rule.Rule // 导入规则数据类
-import com.ltt.gkd.data.rule.RuleRepository // 导入规则仓库
-import com.ltt.gkd.data.rule.RuleSet // 导入规则集（序列化/反序列化用）
-import com.ltt.gkd.data.subscription.SubscriptionScheduler // 导入订阅自动更新调度器
-import com.ltt.gkd.notification.service.FoxNotificationListener // 导入通知监听服务（权限检测，§10.3）
-import com.ltt.gkd.notification.ui.NotificationActivity // 导入过滤详情页 Activity（§5.46 改名）
-import com.ltt.gkd.notification.ui.NotificationRecordActivity // 导入拦截记录页 Activity（§5.46）
-import com.ltt.gkd.service.SkipAccessibilityService // 导入跳过无障碍服务
-import com.ltt.gkd.ui.app.AppListActivity // 导入应用列表 Activity
-import com.ltt.gkd.ui.history.HistoryScreen // 导入跳过记录页 Composable
-import com.ltt.gkd.ui.log.LogViewerActivity // 导入日志查看 Activity
-import com.ltt.gkd.ui.launch.AppLaunchActivity // 导入应用打开记录 Activity
-import com.ltt.gkd.ui.rule.RuleEditActivity // 导入规则编辑 Activity
-import com.ltt.gkd.ui.rule.RulesScreen // 导入规则管理 Composable
-import com.ltt.gkd.ui.settings.SettingsScreen // 导入设置页 Composable
-import com.ltt.gkd.ui.theme.LTTGKDTheme // 导入应用主题
-import com.ltt.gkd.util.CrashGuard // 导入崩溃守护，启动时检测上次异常退出
-import com.ltt.gkd.util.globalAdapter // 导入全局 JSON 适配器
-import com.ltt.gkd.util.launchSafe // 导入安全启动协程的辅助函数
-import kotlinx.coroutines.flow.combine // 导入 combine，合并多个 Flow
-import kotlinx.coroutines.flow.first // 导入 Flow.first，取首个值
-import kotlinx.coroutines.launch // 导入协程 launch
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ltt.gkd.App
+import com.ltt.gkd.data.rule.Rule
+import com.ltt.gkd.data.rule.RuleRepository
+import com.ltt.gkd.data.rule.RuleSet
+import com.ltt.gkd.service.SubscriptionScheduler
+import com.ltt.gkd.notification.service.FoxNotificationListener
+import com.ltt.gkd.notification.ui.NotificationActivity
+import com.ltt.gkd.notification.ui.NotificationRecordActivity
+import com.ltt.gkd.service.SkipAccessibilityService
+import com.ltt.gkd.ui.app.AppListActivity
+import com.ltt.gkd.ui.history.HistoryScreen
+import com.ltt.gkd.ui.health.ListenerHealthActivity
+import com.ltt.gkd.ui.log.LogViewerActivity
+import com.ltt.gkd.ui.launch.AppLaunchActivity
+import com.ltt.gkd.ui.rule.RuleEditActivity
+import com.ltt.gkd.ui.rule.RulesScreen
+import com.ltt.gkd.ui.settings.SettingsScreen
+import com.ltt.gkd.ui.theme.LTTGKDTheme
+import com.ltt.gkd.util.CrashGuard
+import com.ltt.gkd.util.globalAdapter
+import com.ltt.gkd.util.launchSafe
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * 应用主 Activity（单 Activity 架构）。
@@ -98,12 +102,29 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                 var notifGranted by remember { // 声明可变状态 notifGranted
                     mutableStateOf(FoxNotificationListener.isPermissionGranted(this@MainActivity)) // 初始检测
                 }
+                // 系统通知权限（Android 13+ POST_NOTIFICATIONS）：掉线告警/跳过提示依赖它
+                var postNotifGranted by remember { mutableStateOf(hasPostNotificationPermission()) } // 初始检测
+                val postNotifLauncher = rememberLauncherForActivityResult( // 系统权限请求器
+                    ActivityResultContracts.RequestPermission() // 契约：请求单个运行时权限
+                ) { granted -> // 结果回调
+                    postNotifGranted = granted // 刷新状态
+                    if (!granted) toast("通知权限未开启：掉线提醒与跳过提示将无法显示") // 拒绝只影响提示，不阻断核心功能
+                }
+                LaunchedEffect(Unit) { // 仅在首次启动请求一次，避免每次启动骚扰
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !hasPostNotificationPermission() && !app.settings.notifPermissionAsked.first()
+                    ) { // 未授权且从未请求过
+                        app.settings.setNotifPermissionAsked(true) // 先落盘标记，防止进程重启后反复弹窗
+                        postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) // 请求系统通知权限
+                    }
+                }
                 val lifecycleOwner = LocalLifecycleOwner.current // 取当前生命周期所有者
                 DisposableEffect(lifecycleOwner) { // 注册生命周期副作用
                     val observer = LifecycleEventObserver { _, e -> // 创建事件观察者
                         if (e == Lifecycle.Event.ON_RESUME) { // 当事件为 ON_RESUME
                             serviceOn = isAccessibilityEnabled() // 刷新服务运行状态
                             notifGranted = FoxNotificationListener.isPermissionGranted(this@MainActivity) // 刷新通知权限状态（§10.3）
+                            postNotifGranted = hasPostNotificationPermission() // 刷新系统通知权限（用户可能从系统设置返回）
                             // 重新加载规则：重新读取设备应用列表，让"新安装应用"的规则从待激活状态自动进入生效列表
                             app.appScope.launch { repo.reload() } // 异步重载规则（含已安装应用过滤）
                         }
@@ -118,7 +139,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                         app.settings.subscriptionEnabled, // 开关 Flow
                         app.settings.subscriptionIntervalHours // 间隔 Flow
                     ) { enabled, hours -> enabled to hours } // 任一变化都触发
-                        .collect { SubscriptionScheduler.reschedule(this@MainActivity) } // 重新排程/取消
+                        .collect { SubscriptionScheduler.reschedule(this@MainActivity, app.settings) } // 重新排程/取消
                 }
 
                 var tab by remember { mutableIntStateOf(0) } // 当前选中的底部 Tab 索引
@@ -132,7 +153,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                 crashInfo?.let { _ -> // 存在崩溃标记时弹窗（堆栈内容已消费完毕，仅作存在性判断）
                     AlertDialog( // 提示弹窗
                         onDismissRequest = { crashInfo = null }, // 点外部关闭
-                        title = { Text("小狐上次异常退出") }, // 标题
+                        title = { Text("小狐上次异常退出") },
                         text = { Text("应用可能被系统终止（崩溃或被清理），无障碍服务或已停止。\n请重新开启以确保广告跳过正常。") }, // 正文
                         confirmButton = { // 确认按钮
                             TextButton(onClick = { // 点击跳无障碍设置
@@ -141,10 +162,10 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                     Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) // 无障碍 Action
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈
                                 )
-                            }) { Text("去开启") } // 文案
+                            }) { Text("去开启") }
                         },
                         dismissButton = { // 取消按钮
-                            TextButton(onClick = { crashInfo = null }) { Text("知道了") } // 关闭
+                            TextButton(onClick = { crashInfo = null }) { Text("知道了") }
                         }
                     )
                 }
@@ -207,19 +228,26 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                     totalSkip = totalSkip, // 累计跳过次数
                                     totalBlocked = totalBlocked, // 累计拦截通知数（§10.4 任务⑥双支柱）
                                     onBlockedClick = { // 点击累计拦截 → 拦截记录页（§5.46：查看趋势图/拦截明细/静默来源）
-                                        startActivity( // 跳转拦截记录
-                                            Intent(this@MainActivity, NotificationRecordActivity::class.java) // 目标类
+                                        openActivitySafely( // 统一兜底：跳转失败给出提示
+                                            NotificationRecordActivity::class.java, // 目标类
+                                            "无法打开拦截记录页，请稍后重试" // 失败提示
                                         )
                                     },
-                                    onToggleService = { // 点击电源按钮
-                                        startActivity( // 跳转系统无障碍设置
-                                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) // 无障碍设置 Action
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈标记
-                                        )
+                                    onToggleService = { // 点击电源按钮/去系统设置按钮
+                                        val ok = runCatching { // 系统设置页也可能被 ROM 拦截
+                                            startActivity( // 跳转系统无障碍设置
+                                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) // 无障碍设置 Action
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈标记
+                                            )
+                                        }.isSuccess
+                                        if (!ok) toast("无法打开系统无障碍设置，请手动到 设置 → 辅助功能 操作") // 兜底提示
                                     },
                                     onViewHistory = { showHistory = true }, // 查看历史按钮
                                     onResetTotal = { // 重置累计按钮
-                                        app.appScope.launch { app.settings.resetTotalSkip() } // 异步重置
+                                        app.appScope.launch { // 异步重置
+                                            app.settings.resetTotalSkip() // 清零
+                                            toast("累计跳过已清零") // 明确结果反馈，避免"点了没反应"
+                                        }
                                     }
                                 )
                                 1 -> RulesScreen( // 规则页
@@ -249,21 +277,21 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                         )
                                     },
                                     onOpenLogs = { // 打开日志
-                                        startActivity( // 跳转日志 Activity
-                                            Intent(this@MainActivity, // 当前 Activity 作为上下文
-                                                LogViewerActivity::class.java) // 目标类
+                                        openActivitySafely( // 跳转失败时提示而不是静默无响应
+                                            LogViewerActivity::class.java, // 目标类
+                                            "无法打开日志页，请稍后重试" // 失败提示
                                         )
                                     },
                                     onOpenWhitelist = { // 打开白名单
-                                        startActivity( // 跳转应用列表 Activity
-                                            Intent(this@MainActivity, // 当前 Activity 上下文
-                                                AppListActivity::class.java) // 目标类
+                                        openActivitySafely( //
+                                            AppListActivity::class.java, // 目标类
+                                            "无法打开应用白名单页，请稍后重试" // 失败提示
                                         )
                                     },
                                     onOpenLaunchHistory = { // 打开应用打开记录
-                                        startActivity( // 跳转应用打开记录 Activity
-                                            Intent(this@MainActivity, // 当前 Activity 上下文
-                                                AppLaunchActivity::class.java) // 目标类
+                                        openActivitySafely( //
+                                            AppLaunchActivity::class.java, // 目标类
+                                            "无法打开应用打开记录页，请稍后重试" // 失败提示
                                         )
                                     },
                                     notifGranted = notifGranted, // 通知访问权限状态（§10.3）
@@ -274,10 +302,28 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                         )
                                     },
                                     onOpenNotifications = { // 打开通知管理页（§10.3）
-                                        startActivity( // 跳转通知管理 Activity
-                                            Intent(this@MainActivity, // 当前 Activity 上下文
-                                                NotificationActivity::class.java) // 目标类
+                                        openActivitySafely( //
+                                            NotificationActivity::class.java, // 目标类
+                                            "无法打开过滤详情页，请稍后重试" // 失败提示
                                         )
+                                    },
+                                    onOpenListenerHealth = { // 打开服务健康页（P0）
+                                        openActivitySafely( //
+                                            ListenerHealthActivity::class.java, // 目标类
+                                            "无法打开服务健康页，请稍后重试" // 失败提示
+                                        )
+                                    },
+                                    postNotifGranted = postNotifGranted, // 系统通知权限状态
+                                    onRequestPostNotif = { // 设置页点击"开启通知权限"
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) { // Android 13+
+                                            postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) // 运行时权限请求
+                                        } else { // 旧系统无运行时权限，只能跳应用通知设置
+                                            startActivity(
+                                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS) // 应用通知设置页
+                                                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName) // 指定本应用
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈
+                                            )
+                                        }
                                     }
                                 )
                             }
@@ -351,17 +397,29 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
         if (rs == null) { // 解析失败
             toast("格式错误，导入失败（需为 RuleSet JSON）"); return // 提示并中止
         }
-        var imported = 0 // 已导入计数
-        rs.rules.forEach { rule: Rule -> // 遍历每条规则
-            if (repo.saveLocalRule(rule.copy(uploaded = false))) imported++ // 保存（清除已分享标记）成功则计数
-        }
-        repo.reload() // 触发仓库重新加载
+        val imported = repo.saveLocalRules(rs.rules.map { it.copy(uploaded = false) }) // 批量保存，只合并一次（修复 N+1 全量 reload）
         toast("成功导入 $imported 条规则") // 提示结果
     }
 
     private fun toast(msg: String) { // Toast 辅助函数
         // launchSafe 协程运行在 Dispatchers.Default，Toast 必须在主线程调用
         runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() } // 切换到主线程显示 Toast
+    }
+
+    /**
+     * 打开应用内页面，并在失败时给出提示。
+     *
+     * Activity 未在清单注册、组件被系统禁用或 ROM 拦截时，[startActivity] 会抛异常；
+     * 统一兜底避免用户看到"点了没反应"，也避免异常直接结束进程。
+     */
+    private fun openActivitySafely(target: Class<*>, failMsg: String) {
+        runCatching { startActivity(Intent(this, target)) } // 尝试跳转
+            .onFailure { toast(failMsg) } // 失败给出可见反馈
+    }
+
+    private fun hasPostNotificationPermission(): Boolean { // 检测系统通知是否可用
+        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager // 取通知管理器
+        return nm?.areNotificationsEnabled() == true // 权限被拒或通道被关闭都会返回 false
     }
 
     /**
@@ -427,10 +485,10 @@ private fun PillBottomNavigation( // 胶囊形底部导航
     ) {
         Row( // 横向布局
             modifier = Modifier
-                .fillMaxWidth() // 占满宽度
-                .padding(horizontal = 8.dp, vertical = 6.dp), // 内边距
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), // 项间距
-            verticalAlignment = Alignment.CenterVertically // 垂直居中
+            verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEachIndexed { index, item -> // 遍历每个导航项
                 val selected = selectedTab == index // 是否选中
@@ -457,7 +515,7 @@ private fun PillBottomNavigation( // 胶囊形底部导航
                             modifier = Modifier.size(24.dp) // 图标尺寸
                         )
                         Text( // 标签文字
-                            item.label, // 文案
+                            item.label,
                             fontSize = 10.sp, // 字号（§5.48：缩小与 24dp 图标视觉协调）
                             color = if (selected) scheme.primary else scheme.outline, // 选中主色，未选中灰色
                             fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold // 选中半粗

@@ -1,17 +1,17 @@
-package com.ltt.gkd.data.rule  // 包声明：本测试所在的包
+package com.ltt.gkd.data.rule
 
-import android.content.Context  // 导入 Context，单元测试用 Robolectric 替代
-import androidx.test.core.app.ApplicationProvider  // 导入 ApplicationProvider，提供 Robolectric Context
-import kotlinx.coroutines.runBlocking  // 导入 runBlocking，把挂起转同步
-import kotlinx.coroutines.flow.first  // 导入 first，取 Flow 首值
-import org.junit.Assert.assertEquals  // 导入断言：相等
-import org.junit.Assert.assertTrue  // 导入断言：真
-import org.junit.Before  // 导入 Before 注解，初始化方法
-import org.junit.Test  // 导入 Test 注解
-import org.junit.runner.RunWith  // 导入 Runner 注解
-import org.robolectric.RobolectricTestRunner  // 导入 Robolectric 测试运行器
-import org.robolectric.annotation.Config  // 导入 Robolectric 配置注解
-import java.io.File  // 导入 File，文件操作
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
 
 /**
  * RuleRepository 单元测试。
@@ -102,6 +102,21 @@ class RuleRepositoryTest {  // 测试类
         val hit = merged.firstOrNull { it.id == "com.test.splash" }  // 查同 ID
         assertTrue("合并后应存在该 ID", hit != null)  // 断言存在
         assertEquals("订阅版本应覆盖本地", 80, hit!!.priority)  // 断言优先级为订阅值
+        assertEquals(
+            "覆盖关系应记录为订阅来源",
+            RuleSource.SUBSCRIBED,
+            repo.overrides.first()["com.test.splash"]
+        )  // 断言 UI 标注用的覆盖关系
+    }
+
+    @Test  // 测试方法
+    fun `batch save writes all and merges once`() = runBlocking {  // 批量保存（R-M1）
+        val rules = (1..3).map { i ->  // 三条本地规则
+            Rule(id = "batch_$i", name = "批量$i", packageName = "", priority = i * 10, author = "t", createdAt = i.toLong())
+        }
+        assertEquals("三条都应写入", 3, repo.saveLocalRules(rules))  // 批量保存
+        val merged = repo.rules.first()  // 合并结果
+        assertTrue("批量规则应全部可见", rules.all { r -> merged.any { it.id == r.id } })  // 断言
     }
 
     @Test  // 测试方法
@@ -117,5 +132,63 @@ class RuleRepositoryTest {  // 测试类
         // 验证按 priority 降序
         assertEquals("第一条应 priority 最大", 100, localIds[0].priority)  // 断言最大
         assertEquals("最后一条应 priority 最小", 10, localIds[2].priority)  // 断言最小
+    }
+
+    // ---- 容错解析回归（26110753）：坏规则只跳过该条，不能让加载/启动失败 ----
+
+    private fun writeLocalJson(fileName: String, body: String) {
+        File(context.filesDir, RuleRepository.LOCAL_DIR_PATH).resolve(fileName).writeText(body)
+    }
+
+    @Test
+    fun `rule missing required field is skipped without throwing`() = runBlocking {
+        writeLocalJson("bad_missing.json", """
+            {"name":"t","version":1,"rules":[
+              {"id":"good_rule","name":"ok"},
+              {"id":"bad_missing_rule","packageName":"com.x"}
+            ]}
+        """.trimIndent())
+        repo.reload()
+        assertEquals(listOf("good_rule"), repo.localRules.first().map { it.id })
+    }
+
+    @Test
+    fun `rule with unknown extra field is skipped without throwing`() = runBlocking {
+        writeLocalJson("bad_extra.json", """
+            {"name":"t","version":1,"rules":[
+              {"id":"good_rule","name":"ok"},
+              {"id":"extra_field_rule","name":"ok","unknownField":123}
+            ]}
+        """.trimIndent())
+        repo.reload()
+        assertEquals(listOf("good_rule"), repo.localRules.first().map { it.id })
+    }
+
+    @Test
+    fun `rule with wrong field type is skipped without throwing`() = runBlocking {
+        writeLocalJson("bad_type.json", """
+            {"name":"t","version":1,"rules":[
+              {"id":"good_rule","name":"ok"},
+              {"id":"type_error_rule","name":"ok","priority":"high"}
+            ]}
+        """.trimIndent())
+        repo.reload()
+        assertEquals(listOf("good_rule"), repo.localRules.first().map { it.id })
+    }
+
+    @Test
+    fun `empty rules array loads as empty without throwing`() = runBlocking {
+        writeLocalJson("empty.json", """{"name":"empty","version":1,"rules":[]}""")
+        repo.reload()
+        assertEquals(0, repo.localRules.first().size)
+    }
+
+    @Test
+    fun `old version ruleset is skipped without throwing`() = runBlocking {
+        writeLocalJson("old_version.json", """
+            {"name":"old","version":0,"rules":[{"id":"old_rule","name":"ok"}]}
+        """.trimIndent())
+        repo.reload()
+        assertEquals(0, repo.localRules.first().size)
     }
 }

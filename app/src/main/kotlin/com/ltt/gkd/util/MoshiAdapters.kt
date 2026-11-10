@@ -1,21 +1,21 @@
-package com.ltt.gkd.util // 包声明：Moshi 适配器统一注册工具
+package com.ltt.gkd.util
 
-import com.ltt.gkd.data.history.SkipRecord // 导入跳过记录数据类
-import com.ltt.gkd.data.rule.MatchAction // 导入匹配动作数据类
-import com.ltt.gkd.data.rule.MatchActionJsonAdapter // KSP 生成的 MatchAction 适配器
-import com.ltt.gkd.data.rule.MatchTarget // 导入匹配目标数据类
-import com.ltt.gkd.data.rule.MatchTargetJsonAdapter // KSP 生成的 MatchTarget 适配器
-import com.ltt.gkd.data.rule.Rule // 导入规则数据类
-import com.ltt.gkd.data.rule.RuleJsonAdapter // KSP 生成的 Rule 适配器
-import com.ltt.gkd.data.rule.RuleSet // 导入规则集数据类
-import com.ltt.gkd.data.rule.RuleSetJsonAdapter // KSP 生成的 RuleSet 适配器
-import com.ltt.gkd.data.subscription.SubscriptionSource // 导入订阅源数据类
-import com.ltt.gkd.data.subscription.SubscriptionSourceJsonAdapter // KSP 生成的 SubscriptionSource 适配器
-import com.ltt.gkd.data.history.SkipRecordJsonAdapter // KSP 生成的 SkipRecord 适配器
-import com.squareup.moshi.JsonAdapter // Moshi 适配器基类
-import com.squareup.moshi.JsonAdapter.Factory // Moshi 适配器工厂接口
-import com.squareup.moshi.Moshi // Moshi 主类
-import java.lang.reflect.Type // Java 类型反射
+import com.ltt.gkd.data.history.SkipRecord
+import com.ltt.gkd.data.rule.MatchAction
+import com.ltt.gkd.data.rule.MatchActionJsonAdapter
+import com.ltt.gkd.data.rule.MatchTarget
+import com.ltt.gkd.data.rule.MatchTargetJsonAdapter
+import com.ltt.gkd.data.rule.Rule
+import com.ltt.gkd.data.rule.RuleJsonAdapter
+import com.ltt.gkd.data.rule.RuleSet
+import com.ltt.gkd.data.rule.RuleSetJsonAdapter
+import com.ltt.gkd.data.subscription.SubscriptionSource
+import com.ltt.gkd.data.subscription.SubscriptionSourceJsonAdapter
+import com.ltt.gkd.data.history.SkipRecordJsonAdapter
+import com.squareup.moshi.JsonAdapter
+import com.squareup.moshi.JsonAdapter.Factory
+import com.squareup.moshi.Moshi
+import java.lang.reflect.Type
 
 /**
  * 统一的 Moshi 适配器工厂。

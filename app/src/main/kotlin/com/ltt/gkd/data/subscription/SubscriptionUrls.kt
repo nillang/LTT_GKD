@@ -1,4 +1,4 @@
-package com.ltt.gkd.data.subscription  // 声明包名，订阅模块所在的包
+package com.ltt.gkd.data.subscription
 
 /**
  * 订阅链接识别工具：把用户粘贴的链接归一化为 [SourceType]，并从 Gist 链接中抽取 Gist ID。
@@ -31,11 +31,19 @@ object SubscriptionUrls {  // 订阅链接识别工具对象
     fun detectType(raw: String): SourceType =  // 识别源类型
         if (gistId(raw) != null) SourceType.GIST else SourceType.URL  // 有 Gist ID 即 Gist，否则普通 URL
 
-    /** 校验链接是否基本合法（Gist ID 或以 http(s) 开头）。 */
+    /** 校验链接是否基本合法（Gist ID 或 https 链接；http 明文链接不再接受）。 */
     fun isValid(raw: String): Boolean {  // 校验链接合法性
         val s = raw.trim()  // 去空白
         if (s.isEmpty()) return false  // 空
-        if (gistId(s) != null) return true  // Gist ID/链接
-        return s.startsWith("http://") || s.startsWith("https://")  // 普通 URL 需以 http(s) 开头
+        if (gistId(s) != null) return true  // Gist ID/链接（API 固定 https）
+        return s.startsWith("https://")  // B5：订阅只接受 HTTPS
     }
+
+    /**
+     * 是否为安全传输（Gist 走固定 HTTPS API，或显式 https 直链）。
+     *
+     * 该判断同时用于 UI 输入校验和同步器执行前兜底：即使旧配置里存了 http，
+     * 同步时也不会把规则以明文拉下来。
+     */
+    fun isSecure(raw: String): Boolean = gistId(raw) != null || raw.trim().startsWith("https://")
 }

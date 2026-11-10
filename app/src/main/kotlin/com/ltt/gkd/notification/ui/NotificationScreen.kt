@@ -1,56 +1,56 @@
-package com.ltt.gkd.notification.ui // 声明包名，通知管理 UI 所在的包
+package com.ltt.gkd.notification.ui
 
-import androidx.compose.foundation.clickable // 导入点击修饰符
-import androidx.compose.foundation.horizontalScroll // 导入横向滚动（模式选择条，§10.5）
-import androidx.compose.foundation.layout.Arrangement // 导入排列方向
-import androidx.compose.foundation.layout.Column // 导入纵向容器
-import androidx.compose.foundation.layout.Row // 导入横向容器
-import androidx.compose.foundation.layout.Spacer // 导入占位
-import androidx.compose.foundation.layout.fillMaxSize // 导入填满尺寸
-import androidx.compose.foundation.layout.fillMaxWidth // 导入填满宽度
-import androidx.compose.foundation.layout.height // 导入高度
-import androidx.compose.foundation.layout.padding // 导入内边距
-import androidx.compose.foundation.layout.size // 导入尺寸
-import androidx.compose.foundation.layout.width // 导入宽度
-import androidx.compose.foundation.rememberScrollState // 导入滚动状态
-import androidx.compose.foundation.shape.RoundedCornerShape // 导入圆角 Shape
-import androidx.compose.foundation.verticalScroll // 导入纵向滚动修饰符
-import androidx.compose.material.icons.Icons // 导入图标集合
-import androidx.compose.material.icons.automirrored.filled.ArrowBack // 导入返回箭头
-import androidx.compose.material.icons.filled.Add // 导入加号图标（添加规则）
-import androidx.compose.material3.AlertDialog // 导入对话框
-import androidx.compose.material3.ExperimentalMaterial3Api // 导入实验性 API
-import androidx.compose.material3.FilledTonalButton // 导入色调按钮（添加规则）
-import androidx.compose.material3.Icon // 导入图标组件
-import androidx.compose.material3.IconButton // 导入图标按钮
-import androidx.compose.material3.MaterialTheme // 导入主题
-import androidx.compose.material3.OutlinedButton // 导入描边按钮（动作选择）
-import androidx.compose.material3.OutlinedTextField // 导入描边文本框
-import androidx.compose.material3.Scaffold // 导入骨架
-import androidx.compose.material3.Surface // 导入 Surface 容器
-import androidx.compose.material3.Switch // 导入开关
-import androidx.compose.material3.Text // 导入文本
-import androidx.compose.material3.TextButton // 导入文本按钮
-import androidx.compose.material3.TopAppBar // 导入顶部栏
-import androidx.compose.runtime.Composable // 标记为 Composable
-import androidx.compose.runtime.collectAsState // 导入 collectAsState
-import androidx.compose.runtime.getValue // 导入 getValue
-import androidx.compose.runtime.mutableStateOf // 导入可变状态
-import androidx.compose.runtime.remember // 导入 remember
-import androidx.compose.runtime.rememberCoroutineScope // 导入协程作用域
-import androidx.compose.runtime.setValue // 导入 setValue
-import androidx.compose.ui.Alignment // 导入对齐
-import androidx.compose.ui.Modifier // 导入修饰符
-import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
-import androidx.compose.ui.unit.dp // 导入 dp
-import androidx.compose.ui.unit.sp // 导入 sp
-import com.ltt.gkd.App // 导入 App 单例（模式/设置默认参数）
-import com.ltt.gkd.notification.data.NotificationActionType // 导入动作枚举
-import com.ltt.gkd.notification.data.NotificationModeLibrary // 导入模式库（默认模式常量）
-import com.ltt.gkd.notification.data.NotificationModeStore // 导入模式存储
-import com.ltt.gkd.notification.data.NotificationRule // 导入通知规则
-import com.ltt.gkd.notification.data.NotificationRuleStore // 导入规则存储
-import kotlinx.coroutines.launch // 导入协程启动
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ltt.gkd.App
+import com.ltt.gkd.notification.data.NotificationActionType
+import com.ltt.gkd.notification.data.NotificationModeLibrary
+import com.ltt.gkd.notification.data.NotificationModeStore
+import com.ltt.gkd.notification.data.NotificationRule
+import com.ltt.gkd.notification.data.NotificationRuleStore
+import kotlinx.coroutines.launch
 
 /**
  * 过滤详情页（§5.46 由"通知过滤与历史"改名，聚焦拦截规则配置）。

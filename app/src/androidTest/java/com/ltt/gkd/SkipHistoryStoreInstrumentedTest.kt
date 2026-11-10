@@ -1,19 +1,19 @@
-package com.ltt.gkd  // 测试包名与被测应用一致
+package com.ltt.gkd
 
-import androidx.test.ext.junit.runners.AndroidJUnit4  // AndroidJUnit4 测试 runner
-import androidx.test.platform.app.InstrumentationRegistry  // InstrumentationRegistry，取目标上下文
-import com.ltt.gkd.data.history.SkipHistoryStore  // 被测的跳过历史存储
-import com.ltt.gkd.data.rule.ActionType  // 动作类型枚举，构造记录时使用
-import com.ltt.gkd.data.rule.Rule  // Rule 数据类，构造测试规则
-import kotlinx.coroutines.flow.first  // Flow.first 取首值，等待流条件满足
-import kotlinx.coroutines.runBlocking  // runBlocking 驱动 suspend 函数
-import org.junit.After  // @After 注解，测试后置清理
-import org.junit.Assert.assertEquals  // assertEquals 断言
-import org.junit.Assert.assertTrue  // assertTrue 断言
-import org.junit.Before  // @Before 注解，测试前置初始化
-import org.junit.Test  // @Test 注解，标记测试方法
-import org.junit.runner.RunWith  // @RunWith 注解，指定 runner
-import java.io.File  // File 类，用于清理历史文件
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ltt.gkd.data.history.SkipHistoryStore
+import com.ltt.gkd.data.rule.ActionType
+import com.ltt.gkd.data.rule.Rule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
 
 /**
  * SkipHistoryStore 真机 Instrumented Test。

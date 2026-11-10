@@ -1,7 +1,7 @@
-package com.ltt.gkd.util // 包声明：本文件属于工具包 com.ltt.gkd.util
+package com.ltt.gkd.util
 
-import okhttp3.OkHttpClient // 导入 OkHttpClient，HTTP 客户端
-import java.util.concurrent.TimeUnit // 导入 TimeUnit，超时时间单位
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 /**
  * 全局共享 OkHttpClient 单例。

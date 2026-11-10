@@ -1,12 +1,12 @@
-package com.ltt.gkd.util // 包声明：本文件属于工具包 com.ltt.gkd.util
+package com.ltt.gkd.util
 
-import android.content.Context // 导入 Context，定位 filesDir
-import java.io.File // 导入 File，崩溃标记文件操作
-import java.io.PrintWriter // 导入 PrintWriter，输出异常堆栈
-import java.io.StringWriter // 导入 StringWriter，捕获堆栈字符串
-import java.text.SimpleDateFormat // 导入 SimpleDateFormat，时间格式化
-import java.util.Date // 导入 Date，时间戳
-import java.util.Locale // 导入 Locale，避免地区字符差异
+import android.content.Context
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 崩溃守护：主线程未捕获异常（进程即将被系统杀死）时同步落盘崩溃堆栈，

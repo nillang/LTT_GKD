@@ -1,61 +1,59 @@
-package com.ltt.gkd.notification.ui // 声明包名，通知管理 UI 所在的包
+package com.ltt.gkd.notification.ui
 
-import android.widget.Toast // 导入 Toast（静默规则生成反馈）
-import androidx.compose.foundation.background // 导入背景修饰符
-import androidx.compose.foundation.layout.Arrangement // 导入排列方向
-import androidx.compose.foundation.layout.Box // 导入 Box 容器
-import androidx.compose.foundation.layout.Column // 导入纵向容器
-import androidx.compose.foundation.layout.Row // 导入横向容器
-import androidx.compose.foundation.layout.Spacer // 导入占位
-import androidx.compose.foundation.layout.fillMaxSize // 导入填满尺寸
-import androidx.compose.foundation.layout.fillMaxWidth // 导入填满宽度
-import androidx.compose.foundation.layout.height // 导入高度
-import androidx.compose.foundation.layout.padding // 导入内边距
-import androidx.compose.foundation.layout.size // 导入尺寸
-import androidx.compose.foundation.layout.width // 导入宽度
-import androidx.compose.foundation.rememberScrollState // 导入滚动状态
-import androidx.compose.foundation.shape.CircleShape // 导入圆形 Shape
-import androidx.compose.foundation.shape.RoundedCornerShape // 导入圆角 Shape
-import androidx.compose.foundation.verticalScroll // 导入纵向滚动修饰符
-import androidx.compose.material.icons.Icons // 导入图标集合
-import androidx.compose.material.icons.automirrored.filled.ArrowBack // 导入返回箭头
-import androidx.compose.material.icons.filled.DeleteOutline // 导入删除图标
-import androidx.compose.material.icons.filled.NotificationsOff // 导入通知关闭图标（静默按钮，§5.45）
-import androidx.compose.material3.AlertDialog // 导入对话框
-import androidx.compose.material3.ExperimentalMaterial3Api // 导入实验性 API
-import androidx.compose.material3.Icon // 导入图标组件
-import androidx.compose.material3.IconButton // 导入图标按钮
-import androidx.compose.material3.MaterialTheme // 导入主题
-import androidx.compose.material3.Scaffold // 导入骨架
-import androidx.compose.material3.Surface // 导入 Surface 容器
-import androidx.compose.material3.Text // 导入文本
-import androidx.compose.material3.TextButton // 导入文本按钮
-import androidx.compose.material3.TopAppBar // 导入顶部栏
-import androidx.compose.runtime.Composable // 标记为 Composable
-import androidx.compose.runtime.collectAsState // 导入 collectAsState
-import androidx.compose.runtime.getValue // 导入 getValue
-import androidx.compose.runtime.mutableStateOf // 导入可变状态
-import androidx.compose.runtime.remember // 导入 remember
-import androidx.compose.runtime.rememberCoroutineScope // 导入协程作用域
-import androidx.compose.runtime.setValue // 导入 setValue
-import androidx.compose.ui.Alignment // 导入对齐
-import androidx.compose.ui.Modifier // 导入修饰符
-import androidx.compose.ui.platform.LocalContext // 导入本地 Context（静默规则生成 Toast 用）
-import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
-import androidx.compose.ui.unit.dp // 导入 dp
-import androidx.compose.ui.unit.sp // 导入 sp
-import com.ltt.gkd.notification.data.NotificationActionType // 导入动作枚举
-import com.ltt.gkd.notification.data.NotificationRecord // 导入通知历史记录
-import com.ltt.gkd.notification.data.NotificationRule // 导入通知规则
-import com.ltt.gkd.notification.data.NotificationRuleStore // 导入规则存储
-import com.ltt.gkd.notification.data.NotificationStore // 导入历史存储
-import com.ltt.gkd.ui.chart.WeekTrendChart // 导入共用 7 天趋势图（§10.4 任务⑤）
-import kotlinx.coroutines.Dispatchers // 导入调度器（Toast 主线程）
-import kotlinx.coroutines.launch // 导入协程启动
-import kotlinx.coroutines.withContext // 导入 withContext（主线程切换）
-import java.text.SimpleDateFormat // 导入日期格式化
-import java.util.Date // 导入日期类
-import java.util.Locale // 导入区域设置
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ltt.gkd.notification.data.NotificationActionType
+import com.ltt.gkd.notification.data.NotificationRecord
+import com.ltt.gkd.notification.data.NotificationRule
+import com.ltt.gkd.notification.data.NotificationRuleStore
+import com.ltt.gkd.notification.data.NotificationStore
+import com.ltt.gkd.ui.chart.WeekTrendChart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.ltt.gkd.util.relativeTime
 
 /**
  * 拦截记录页（§5.46 从通知管理页拆出，首页"累计拦截"入口进入）。
@@ -107,6 +105,9 @@ fun NotificationRecordScreen( // 拦截记录主组件
     }
 
     // ---- 静默来源对话框（§5.45：历史列表"静默"按钮一键反推规则，FilterBox 式交互） ----
+    // UI 防变形（2026-10-15）：① 摘要限 2 行省略，超长标题不再把对话框撑满屏宽；
+    // ② 动作按钮从 confirmButton 区移到内容区全宽排列——confirm/dismiss 行空间狭小，
+    //    "仅静默「excellent recommendation」渠道"这类长文案会参差换行挤压布局。
     silenceTarget?.let { rec -> // 有待静默的通知
         val context = LocalContext.current // 本地 Context（Toast 用）
         AlertDialog( // 对话框
@@ -114,49 +115,66 @@ fun NotificationRecordScreen( // 拦截记录主组件
             title = { Text("静默此来源") }, // 标题
             text = { // 内容
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { // 内容列
-                    Text( // 通知摘要
+                    Text( // 通知摘要（限 2 行，超出省略——防超长标题撑变形）
                         "「${rec.appName}」${if (rec.title.isNotBlank()) "：${rec.title}" else ""}", // 应用名+标题
-                        fontSize = 13.sp // 字号
+                        fontSize = 13.sp, // 字号
+                        maxLines = 2, // 最多 2 行
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis // 溢出省略
                     )
                     Text( // 引导文案
                         "生成规则后，同来源通知将被自动静默（可在过滤详情页随时关闭/删除）。", // 说明
                         fontSize = 11.sp, // 字号
                         color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
                     )
-                }
-            },
-            confirmButton = { // 操作按钮列
-                Column(horizontalAlignment = Alignment.End) { // 按钮纵向排列
-                    TextButton(onClick = { // 静默此 App（按包名）
-                        val dup = rules.any { it.packageName == rec.packageName && it.channelId.isBlank() && it.action == NotificationActionType.SILENCE } // 去重判断
-                        if (dup) { // 已存在同规则
-                            Toast.makeText(context, "已存在静默该应用的规则", Toast.LENGTH_SHORT).show() // 提示
-                        } else { // 不存在则生成
-                            scope.launch { // 异步写入
-                                ruleStore.add(NotificationRule(id = "", name = "静默 ${rec.appName}", packageName = rec.packageName, keywords = emptyList(), action = NotificationActionType.SILENCE)) // 生成按包名规则
-                                withContext(Dispatchers.Main) { Toast.makeText(context, "已静默「${rec.appName}」全部通知", Toast.LENGTH_SHORT).show() } // 主线程提示
-                            }
-                        }
-                        silenceTarget = null // 关闭对话框
-                    }) { Text("静默「${rec.appName}」全部通知") } // 文案
-                    if (rec.channelId.isNotBlank()) { // 有渠道才显示渠道级选项
-                        TextButton(onClick = { // 静默此渠道（按包名+渠道）
-                            val dup = rules.any { it.packageName == rec.packageName && it.channelId == rec.channelId && it.action == NotificationActionType.SILENCE } // 去重判断
+                    Spacer(Modifier.height(2.dp)) // 说明与动作之间的呼吸间距
+                    TextButton( // 动作 1：静默此 App（按包名），全宽排列防挤压
+                        onClick = { // 点击生成按包名规则
+                            val dup = rules.any { it.packageName == rec.packageName && it.channelId.isBlank() && it.action == NotificationActionType.SILENCE } // 去重判断
                             if (dup) { // 已存在同规则
-                                Toast.makeText(context, "已存在静默该渠道的规则", Toast.LENGTH_SHORT).show() // 提示
+                                Toast.makeText(context, "已存在静默该应用的规则", Toast.LENGTH_SHORT).show() // 提示
                             } else { // 不存在则生成
-                                val chName = rec.channelName.ifBlank { rec.channelId } // 渠道显示名兜底
                                 scope.launch { // 异步写入
-                                    ruleStore.add(NotificationRule(id = "", name = "静默 ${rec.appName} · $chName", packageName = rec.packageName, channelId = rec.channelId, keywords = emptyList(), action = NotificationActionType.SILENCE)) // 生成按渠道规则
-                                    withContext(Dispatchers.Main) { Toast.makeText(context, "已静默「$chName」渠道", Toast.LENGTH_SHORT).show() } // 主线程提示
+                                    ruleStore.add(NotificationRule(id = "", name = "静默 ${rec.appName}", packageName = rec.packageName, keywords = emptyList(), action = NotificationActionType.SILENCE)) // 生成按包名规则
+                                    withContext(Dispatchers.Main) { Toast.makeText(context, "已静默「${rec.appName}」全部通知", Toast.LENGTH_SHORT).show() } // 主线程提示
                                 }
                             }
                             silenceTarget = null // 关闭对话框
-                        }) { Text("仅静默「${rec.channelName.ifBlank { rec.channelId }}」渠道") } // 文案
+                        },
+                        modifier = Modifier.fillMaxWidth() // 全宽（不再挤右下角）
+                    ) {
+                        Text( // 按钮文案（超长限 2 行省略，保持按钮高度可控）
+                            "静默「${rec.appName}」全部通知", // 文案
+                            maxLines = 2, // 最多 2 行
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis // 溢出省略
+                        )
+                    }
+                    if (rec.channelId.isNotBlank()) { // 有渠道才显示渠道级选项
+                        TextButton( // 动作 2：静默此渠道（按包名+渠道），全宽排列
+                            onClick = { // 点击生成按渠道规则
+                                val dup = rules.any { it.packageName == rec.packageName && it.channelId == rec.channelId && it.action == NotificationActionType.SILENCE } // 去重判断
+                                if (dup) { // 已存在同规则
+                                    Toast.makeText(context, "已存在静默该渠道的规则", Toast.LENGTH_SHORT).show() // 提示
+                                } else { // 不存在则生成
+                                    val chName = rec.channelName.ifBlank { rec.channelId } // 渠道显示名兜底
+                                    scope.launch { // 异步写入
+                                        ruleStore.add(NotificationRule(id = "", name = "静默 ${rec.appName} · $chName", packageName = rec.packageName, channelId = rec.channelId, keywords = emptyList(), action = NotificationActionType.SILENCE)) // 生成按渠道规则
+                                        withContext(Dispatchers.Main) { Toast.makeText(context, "已静默「$chName」渠道", Toast.LENGTH_SHORT).show() } // 主线程提示
+                                    }
+                                }
+                                silenceTarget = null // 关闭对话框
+                            },
+                            modifier = Modifier.fillMaxWidth() // 全宽（不再挤右下角）
+                        ) {
+                            Text( // 按钮文案（超长限 2 行省略）
+                                "仅静默「${rec.channelName.ifBlank { rec.channelId }}」渠道", // 文案
+                                maxLines = 2, // 最多 2 行
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis // 溢出省略
+                            )
+                        }
                     }
                 }
             },
-            dismissButton = { // 取消按钮
+            confirmButton = { // 底部按钮：仅保留取消（动作已上移内容区）
                 TextButton(onClick = { silenceTarget = null }) { Text("取消") } // 关闭
             }
         )
@@ -311,18 +329,5 @@ private fun HistoryCard(rec: NotificationRecord, onSilence: () -> Unit) { // 通
                 )
             }
         }
-    }
-}
-
-/**
- * 时间戳转相对时间文案（与跳过记录页同款规则）。
- */
-private fun relativeTime(ts: Long): String { // 相对时间
-    val diff = System.currentTimeMillis() - ts // 距今差值
-    return when { // 按差值分支
-        diff < 60_000 -> "刚刚" // 1 分钟内
-        diff < 3_600_000 -> "${diff / 60_000}分钟前" // 1 小时内
-        diff < 86_400_000 -> "${diff / 3_600_000}小时前" // 1 天内
-        else -> SimpleDateFormat("MM-dd", Locale.US).format(Date(ts)) // 超过 1 天显示月-日
     }
 }

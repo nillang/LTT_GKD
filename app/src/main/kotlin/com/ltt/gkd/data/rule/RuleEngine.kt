@@ -1,26 +1,31 @@
-package com.ltt.gkd.data.rule  // 声明包名，规则引擎所在的包
+package com.ltt.gkd.data.rule
 
-import kotlinx.coroutines.flow.StateFlow  // 导入协程 StateFlow，用于订阅可观察的状态
+import kotlinx.coroutines.flow.StateFlow
 
 /**
- * 规则引擎：根据当前包名/Activity 从规则源中筛选可执行的规则。
+ * 规则引擎：按包名/Activity/节流窗口筛选可执行规则，并维护"规则上次触发时间"。
  *
- * 节流逻辑由调用方（[com.ltt.gkd.accessibility.WindowEventProcessor]）维护。
+ * 设计说明（R-m2）：节流状态由本类持有（[throttleMap]），不是由调用方维护。
+ * - [candidates] 只读筛选，不修改状态；
+ * - [markTriggered] 由调用方在动作真正执行后调用；
+ * - [resetThrottle] 在应用切换/亮屏重置开屏检测时调用。
  *
  * @param rulesSource 提供"当前生效规则列表"的源（通常是 [RuleRepository.rules]）。
  *                    抽成 [StateFlow] 而非直接依赖 [RuleRepository] 便于单元测试。
+ *                    本类不依赖仓库/上下文，纯内存计算，可在任意线程调用。
  */
 class RuleEngine(private val rulesSource: StateFlow<List<Rule>>) {  // 规则引擎类，依赖规则列表 StateFlow
 
     private val throttleMap = HashMap<String, Long>() // ruleId -> lastTriggeredAt  // 节流映射表：规则 ID 到上次触发时间戳
 
     /**
-     * 筛选当前窗口应处理的规则。
+     * 筛选当前窗口应处理的规则（只读，无副作用）。
      *
-     * @param packageName 当前前台包名
-     * @param activity 当前 Activity（短名或全限定名都行）
-     * @param now 当前时间戳（毫秒）
-     * @return 按优先级降序排列、未触发节流的规则列表
+     * 顺序：启用状态 → 包名 → Activity → 节流窗口，最后按 priority 降序。
+     * @param packageName 当前前台包名（空/null 时直接返回空列表）
+     * @param activity 当前 Activity（短名或全限定名均可，按 endsWith 匹配）
+     * @param now 当前时间戳（毫秒），用于节流比较
+     * @return 未处于节流窗口、满足匹配条件的规则，按优先级降序
      */
     fun candidates(packageName: String?, activity: String?, now: Long): List<Rule> {  // 候选规则筛选方法
         val all = rulesSource.value  // 取出当前生效的全部规则
@@ -42,7 +47,9 @@ class RuleEngine(private val rulesSource: StateFlow<List<Rule>>) {  // 规则引
     }
 
     /**
-     * 标记规则已触发，用于节流。
+     * 标记规则已触发，写入节流时间戳。
+     *
+     * 调用时机：动作真实执行成功后（不是"匹配到节点"时），失败的动作不应占用节流窗口。
      *
      * @param ruleId 被触发规则的唯一 ID
      * @param now 触发时间戳（毫秒），写入 [throttleMap] 供下次 [candidates] 比较

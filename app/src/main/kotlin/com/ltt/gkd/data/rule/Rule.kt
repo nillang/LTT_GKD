@@ -1,6 +1,6 @@
-package com.ltt.gkd.data.rule  // 声明包名，规则数据模型所在的包
+package com.ltt.gkd.data.rule
 
-import com.squareup.moshi.JsonClass  // 导入 Moshi 的 JsonClass 注解，用于自动生成 JSON 适配器
+import com.squareup.moshi.JsonClass
 
 /**
  * 规则来源。

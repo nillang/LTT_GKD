@@ -1,4 +1,4 @@
-package com.ltt.gkd.data.rule  // 声明包名，规则模板所在的包
+package com.ltt.gkd.data.rule
 
 /**
  * 规则模板：按广告场景预填字段，让用户在 RuleEditScreen 创建规则时有引导。

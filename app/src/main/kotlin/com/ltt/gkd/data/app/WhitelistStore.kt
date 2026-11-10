@@ -1,21 +1,21 @@
-package com.ltt.gkd.data.app  // 声明包名，应用白名单存储所在的包
+package com.ltt.gkd.data.app
 
-import android.content.Context  // 导入 Context 类，用于访问应用上下文
-import android.content.pm.ApplicationInfo  // 导入 ApplicationInfo 类，用于读 flags
-import android.content.pm.PackageManager  // 导入 PackageManager 类，用于查询应用
-import androidx.datastore.core.DataStore  // 导入 DataStore 接口，用于持久化
-import androidx.datastore.preferences.core.Preferences  // 导入 Preferences 数据类型
-import androidx.datastore.preferences.core.edit  // 导入 edit 扩展，编辑 DataStore
-import androidx.datastore.preferences.core.stringSetPreferencesKey  // 导入字符串集合键构造函数
-import androidx.datastore.preferences.preferencesDataStore  // 导入顶层 preferencesDataStore 委托
-import com.ltt.gkd.util.Logger  // 导入日志工具类
-import kotlinx.coroutines.flow.StateFlow  // 导入 StateFlow，对外暴露状态
-import kotlinx.coroutines.flow.map  // 导入 map 操作符，转换 Flow 数据
-import kotlinx.coroutines.flow.stateIn  // 导入 stateIn，将 Flow 转 StateFlow
-import kotlinx.coroutines.CoroutineScope  // 导入协程作用域
-import kotlinx.coroutines.Dispatchers  // 导入协程调度器
-import kotlinx.coroutines.SupervisorJob  // 导入 SupervisorJob，子协程异常不传染
-import kotlinx.coroutines.launch  // 导入 launch，启动协程
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.ltt.gkd.util.Logger
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * 全局 DataStore 委托（文件级别，整个应用共享一个实例）。

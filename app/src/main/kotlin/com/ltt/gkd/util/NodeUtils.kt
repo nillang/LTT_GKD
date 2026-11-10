@@ -1,7 +1,7 @@
-package com.ltt.gkd.util // 包声明：本文件属于工具包 com.ltt.gkd.util
+package com.ltt.gkd.util
 
-import android.os.Build // 导入 Build，用于判断 SDK 版本以决定是否调用已废弃 API
-import android.view.accessibility.AccessibilityNodeInfo // 导入 AccessibilityNodeInfo，无障碍节点信息类
+import android.os.Build
+import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * 控件树相关工具：遍历、文本汇总、查找。
@@ -117,6 +117,43 @@ object NodeUtils {
     }
 
     /**
+     * 控件树整体特征（一次遍历同时产出文本、节点数、可点击数、是否含 WebView/视频）。
+     *
+     * 为什么要合并遍历：开屏预判与广告信号判定都需要全树信息，分两次 depth-first
+     * 遍历会把本已昂贵的开屏路径再翻一倍。
+     */
+    data class WindowSummary(
+        val texts: List<CharSequence>,
+        val nodeCount: Int,
+        val clickableCount: Int,
+        val hasWebView: Boolean
+    )
+
+    /**
+     * 遍历整棵树并汇总文本与结构特征。
+     *
+     * @param root 控件树根节点
+     * @return 汇总结果；root 为 null 时返回空特征
+     */
+    fun summary(root: AccessibilityNodeInfo?): WindowSummary { // 入口：一次遍历汇总窗口特征
+        val texts = ArrayList<CharSequence>() // 文本列表
+        var nodeCount = 0 // 节点数
+        var clickableCount = 0 // 可点击节点数
+        var hasWebView = false // 是否含 WebView/视频容器
+        traverse(root) { node ->
+            nodeCount++ // 计数
+            if (node.isClickable) clickableCount++ // 可点击计数
+            val cls = node.className?.toString() ?: "" // 节点类名
+            if (cls.contains("WebView") || cls.contains("VideoView") || cls.contains("SurfaceView")) {
+                hasWebView = true // 开屏广告常见载体
+            }
+            node.text?.let { if (it.isNotBlank()) texts.add(it) } // 收集文本
+            node.contentDescription?.let { if (it.isNotBlank()) texts.add(it) } // 收集描述
+        }
+        return WindowSummary(texts, nodeCount, clickableCount, hasWebView) // 返回汇总
+    }
+
+    /**
      * 收集所有节点（包括自身）的可见文本/描述。
      *
      * 遍历子树时同时取出 [AccessibilityNodeInfo.getText] 与 [AccessibilityNodeInfo.getContentDescription]，
@@ -125,14 +162,7 @@ object NodeUtils {
      * @param root 控件树根节点
      * @return 节点文本/描述列表（顺序与遍历顺序一致）
      */
-    fun collectTexts(root: AccessibilityNodeInfo?): List<CharSequence> { // 入口：收集所有节点的文本与描述
-        val out = ArrayList<CharSequence>() // 输出列表
-        traverse(root) { node -> // 遍历控件树
-            node.text?.let { if (it.isNotBlank()) out.add(it) } // 节点 text 非空白则加入
-            node.contentDescription?.let { if (it.isNotBlank()) out.add(it) } // 节点描述非空白则加入
-        }
-        return out // 返回收集到的文本列表
-    }
+    fun collectTexts(root: AccessibilityNodeInfo?): List<CharSequence> = summary(root).texts // 复用单次遍历实现
 
     /**
      * 在节点中递归查找包含任意 [keywords] 的可点击祖先（向上找 clickable parent）。
@@ -176,14 +206,25 @@ object NodeUtils {
      * 读取 [AccessibilityNodeInfo.getBoundsInScreen]，并过滤掉宽高为 0 的不可见节点。
      * 返回的 [android.graphics.Rect] 为节点在屏幕上的边界矩形，调用方需自行计算中心点。
      *
-     * @param node 目标节点
-     * @return 节点屏幕边界矩形；节点为 null 或不可见返回 null
+     * @param screenWidth 屏幕宽（像素）；<=0 表示调用方不需要屏幕校验
+     * @param screenHeight 屏幕高（像素）；<=0 表示调用方不需要屏幕校验
+     * @return 节点屏幕边界矩形；节点为 null、不可见或中心点越界返回 null
      */
-    fun nodeCenter(node: AccessibilityNodeInfo?): android.graphics.Rect? { // 入口：取节点屏幕边界矩形
+    fun nodeCenter(
+        node: AccessibilityNodeInfo?,
+        screenWidth: Int = 0,
+        screenHeight: Int = 0
+    ): android.graphics.Rect? { // 入口：取节点屏幕边界矩形
         if (node == null) return null // 节点为 null 直接返回 null
         val rect = android.graphics.Rect() // 创建矩形对象
         node.getBoundsInScreen(rect) // 填入屏幕坐标边界
-        return if (rect.width() > 0 && rect.height() > 0) rect else null // 过滤掉尺寸为 0 的不可见节点
+        if (rect.width() <= 0 || rect.height() <= 0) return null // 过滤掉尺寸为 0 的不可见节点
+        if (screenWidth > 0 && screenHeight > 0) { // 调用方要求屏幕校验时，中心点必须落在屏幕内
+            val cx = rect.exactCenterX() // 中心 X
+            val cy = rect.exactCenterY() // 中心 Y
+            if (cx < 0f || cy < 0f || cx >= screenWidth || cy >= screenHeight) return null // 越界节点交给上层记 W 后放弃
+        }
+        return rect // 返回可用边界
     }
 
     /**

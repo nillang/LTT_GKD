@@ -1,28 +1,33 @@
-package com.ltt.gkd.notification.service  // 声明包名，通知监听服务所在的包
+package com.ltt.gkd.notification.service
 
-import android.app.NotificationChannel  // 导入 NotificationChannel，渠道名解析
-import android.content.Context  // 导入 Context
-import android.service.notification.NotificationListenerService  // 导入系统通知监听服务基类
-import androidx.core.app.NotificationManagerCompat  // 导入 NotificationManagerCompat，通知访问权限包级检测
-import android.service.notification.StatusBarNotification  // 导入状态栏通知（到达的通知对象）
-import com.ltt.gkd.App  // 导入应用单例
-import com.ltt.gkd.notification.data.NotificationActionType  // 导入通知动作枚举
-import com.ltt.gkd.notification.data.NotificationRecord  // 导入通知历史记录
-import com.ltt.gkd.notification.data.NotificationRule  // 导入通知规则
-import com.ltt.gkd.notification.data.NotificationStore  // 导入通知历史存储
-import com.ltt.gkd.notification.engine.IncomingNotification  // 导入通知快照
-import com.ltt.gkd.notification.engine.NotificationFilterEngine  // 导入过滤引擎
-import com.ltt.gkd.util.Logger  // 导入日志工具（隐私红线：只记包名+渠道+动作）
-import kotlinx.coroutines.CoroutineScope  // 导入协程作用域
-import kotlinx.coroutines.Dispatchers  // 导入协程调度器
-import kotlinx.coroutines.SupervisorJob  // 导入 SupervisorJob
-import kotlinx.coroutines.cancel  // 导入 cancel，销毁时取消作用域
-import kotlinx.coroutines.flow.SharingStarted  // 导入 SharingStarted，常驻收集策略
-import kotlinx.coroutines.flow.StateFlow  // 导入 StateFlow
-import kotlinx.coroutines.flow.combine  // 导入 combine，模式 ⊕ 用户规则组合流（§10.5 N2-a）
-import kotlinx.coroutines.flow.onEach  // 导入 onEach，规则流组装日志观测（§5.44）
-import kotlinx.coroutines.flow.stateIn  // 导入 stateIn，Flow 转常驻 StateFlow
-import java.util.concurrent.ConcurrentHashMap  // 导入 ConcurrentHashMap，应用名/渠道名缓存
+import android.app.NotificationChannel
+import android.content.ComponentName
+import android.content.Context
+import android.os.Build
+import android.service.notification.NotificationListenerService
+import androidx.core.app.NotificationManagerCompat
+import android.service.notification.StatusBarNotification
+import com.ltt.gkd.App
+import com.ltt.gkd.notification.data.NotificationActionType
+import com.ltt.gkd.notification.data.NotificationRecord
+import com.ltt.gkd.notification.data.NotificationRule
+import com.ltt.gkd.notification.data.NotificationStore
+import com.ltt.gkd.notification.engine.IncomingNotification
+import com.ltt.gkd.notification.engine.NotificationFilterEngine
+import com.ltt.gkd.util.AppLabelResolver
+import com.ltt.gkd.notification.health.ListenerHealthCoordinator
+import com.ltt.gkd.util.Logger
+import com.ltt.gkd.service.ServiceWatchdog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 通知监听服务（§10.4 任务③，对应广告跳过的 SkipAccessibilityService）。
@@ -90,13 +95,23 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
 
     override fun onListenerConnected() {  // 监听连接成功回调（用户授权/系统绑定）
         super.onListenerConnected()  // 调用父类
-        Logger.i("通知监听已连接，规则 ${rulesFlow.value.size} 条就绪")  // 记录连接与规则数
+        instance = this  // 系统重新绑定后实例必须恢复（断连时已清空）
+        ListenerHealthCoordinator.onConnected(this)  // 心跳落盘 + 清退避 + 撤销告警
+        Logger.i("event=listener_connected rules=${rulesFlow.value.size}")  // 结构化事件：连接与规则数
     }
 
     override fun onListenerDisconnected() {  // 监听断开回调（用户撤销/系统解绑）
         super.onListenerDisconnected()  // 调用父类
-        Logger.w("通知监听已断开（用户撤销或系统解绑）")  // 记录断开（看门狗据此引导）
+        val reason = ListenerHealthCoordinator.classifyDisconnect(this)  // 断连原因码
+        instance = null  // 关键：清空实例，避免看门狗被陈旧引用骗过（历史缺陷）
+        ListenerHealthCoordinator.onDisconnected(this, reason)  // 落盘断连 + 按退避调度重绑
+        Logger.w("event=listener_disconnected reason=${reason.code}")  // 结构化断连事件
+        // requestRebind 由协调器按退避执行：立即狂刷在 ColorOS 上被证伪（10-23/24 成功 0 次）
+        ServiceWatchdog.scheduleQuickCheck(this)  // WorkManager 兜底复核（Alarm 之外的二级保障）
     }
+
+    // 注意：NotificationListenerService 没有 onListenerRemoved 回调；用户撤销授权走
+    // onListenerDisconnected，清理逻辑已在那里统一处理（避免实现不存在的回调）。
 
     /**
      * 通知到达回调：完整处理链路。
@@ -108,6 +123,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
         runCatching {  // 单事件兜底护栏
             if (sbn == null) return  // 空通知直接返回
             if (sbn.packageName == packageName) return  // 自我短路：小狐自身通知（跳过提示/看门狗引导）不处理，防自我干扰
+            ListenerHealthCoordinator.recordDelivery(this)  // 心跳：最近送达时间（60s 节流落盘）
             if (!enabledFlow.value) return  // 总开关关闭，不处理（也不落库）
             val incoming = IncomingNotification(  // 解析为引擎快照（解耦 StatusBarNotification）
                 packageName = sbn.packageName ?: "",  // 来源包名
@@ -171,7 +187,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
     /**
      * 未命中通知采样日志（§5.44）：消除"零拦截"观测盲区。
      *
-     * 放行/无规则两个静默出口既不落库也不打日志，观察期（默认观察模式）无法区分
+     * 放行/无规则两个静默出口既不落库也不打日志，日常观察时无法区分
      * "根本没通知来"与"来了但没命中词库"——按包名 30s 采样输出一条 debug 日志
      * （对齐 §5.40 C2 静默路径采样精神）。
      * 隐私红线：只记包名 + 渠道 ID，绝不输出标题/正文。
@@ -212,14 +228,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
     }
 
     /** 解析应用显示名（缓存优先；未命中查 PackageManager，失败回退包名）。 */
-    private fun resolveAppName(pkg: String): String {  // 解析应用名方法
-        return appLabelCache.getOrPut(pkg) {  // 缓存优先
-            runCatching {  // 查询兜底
-                packageManager.getPackageInfo(pkg, 0).applicationInfo  // 取应用信息
-                    ?.loadLabel(packageManager)?.toString() ?: pkg  // 显示名，失败回退包名
-            }.getOrDefault(pkg)  // 查询异常（如瞬间卸载）回退包名
-        }
-    }
+    private fun resolveAppName(pkg: String): String = AppLabelResolver.resolve(packageManager, pkg, appLabelCache)  // 复用公共应用名解析器（§5.51）
 
     /** 解析渠道显示名（缓存优先；无渠道或查询失败返回空串）。 */
     private fun resolveChannelName(pkg: String, channelId: String): String {  // 解析渠道名方法
@@ -228,7 +237,12 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
         return channelNameCache.getOrPut(key) {  // 缓存优先
             runCatching {  // 查询兜底
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager  // 通知管理器
-                val channel: NotificationChannel? = nm.getNotificationChannel(pkg, channelId)  // 查渠道（binder 调用）
+                // 跨包渠道查询 (package, channelId) 是 API 30+；低版本拿不到其他应用渠道名，返回空串即可
+                val channel: NotificationChannel? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    nm.getNotificationChannel(pkg, channelId)
+                } else {
+                    null
+                }
                 channel?.name?.toString() ?: ""  // 渠道名，无则空串
             }.getOrDefault("")  // 查询异常回退空串
         }

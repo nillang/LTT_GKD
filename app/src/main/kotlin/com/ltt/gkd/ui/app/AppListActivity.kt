@@ -1,12 +1,12 @@
-package com.ltt.gkd.ui.app // 声明包名
+package com.ltt.gkd.ui.app
 
-import android.os.Bundle // 导入 Bundle
-import androidx.activity.ComponentActivity // 导入 ComponentActivity
-import androidx.activity.compose.setContent // 导入 setContent
-import com.ltt.gkd.App // 导入应用入口类
-import com.ltt.gkd.data.app.AppListRepository // 导入应用列表仓库
-import com.ltt.gkd.ui.app.AppListScreen // 导入应用列表 Composable
-import com.ltt.gkd.ui.theme.LTTGKDTheme // 导入应用主题
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import com.ltt.gkd.App
+import com.ltt.gkd.data.app.AppListRepository
+import com.ltt.gkd.ui.app.AppListScreen
+import com.ltt.gkd.ui.theme.LTTGKDTheme
 
 /**
  * 应用列表（白名单管理）Activity。

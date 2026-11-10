@@ -1,4 +1,4 @@
-package com.ltt.gkd.data.app  // 声明包名，应用信息数据类所在的包
+package com.ltt.gkd.data.app
 
 /**
  * 已安装应用的轻量信息（用于 UI 展示和规则编辑）。

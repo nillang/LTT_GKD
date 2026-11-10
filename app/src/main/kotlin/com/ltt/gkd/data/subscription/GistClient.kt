@@ -1,15 +1,16 @@
-package com.ltt.gkd.data.subscription  // 声明包名，订阅模块所在的包
+package com.ltt.gkd.data.subscription
 
-import com.ltt.gkd.data.rule.RuleSet  // 导入 RuleSet 数据类，规则集类型
-import com.ltt.gkd.util.Logger  // 导入日志工具类
-import com.ltt.gkd.util.globalMoshi  // 导入全局 Moshi 实例
-import com.ltt.gkd.util.globalAdapter  // 导入全局适配器获取扩展函数
-import kotlinx.coroutines.Dispatchers  // 导入协程调度器，用于切换 IO 线程
-import kotlinx.coroutines.withContext  // 导入 withContext，切换协程上下文
-import okhttp3.MediaType.Companion.toMediaType  // 导入 OkHttp MediaType 扩展函数
-import okhttp3.Request  // 导入 OkHttp Request 类
-import okhttp3.RequestBody.Companion.toRequestBody  // 导入 RequestBody 扩展函数
-import org.json.JSONObject  // 导入 JSON 对象类，用于构造请求体
+import com.ltt.gkd.data.rule.RuleSet
+import com.ltt.gkd.util.Logger
+import com.ltt.gkd.util.PrivacyRedaction
+import com.ltt.gkd.util.globalMoshi
+import com.ltt.gkd.util.globalAdapter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 
 /**
  * GitHub Gist 客户端：用于规则的上传/拉取/订阅数查询。
@@ -66,7 +67,7 @@ class GistClient(  // Gist 客户端类
         runCatching {  // 捕获网络/解析异常
             client.newCall(finalReq).execute().use { resp ->  // 执行请求并自动关闭响应
                 if (!resp.isSuccessful) {  // HTTP 非 2xx 失败
-                    Logger.w("Gist 上传失败 HTTP ${resp.code}: ${resp.body?.string()}")  // 输出警告日志
+                    Logger.w("Gist 上传失败 HTTP ${resp.code}: ${PrivacyRedaction.summary(resp.body?.string())}")  // 响应体只落摘要
                     return@runCatching gistId to false  // 返回原 gistId 与失败
                 }
                 val raw = resp.body?.string() ?: return@runCatching gistId to false  // 读取响应体，空则返回失败
@@ -152,17 +153,15 @@ class GistClient(  // Gist 客户端类
                 val keys = files.keys()  // 取 files 的所有 key 迭代器
                 while (keys.hasNext()) {  // 遍历每个文件名
                     val name = keys.next()  // 文件名
-                    // 检查文件名是否包含该 ruleId
-                    if (!name.contains(ruleId)) continue  // 不包含则跳过
                     val fileObj = files.optJSONObject(name) ?: continue  // 取该文件的 JSON 对象，缺失则跳过
                     val content = fileObj.optString("content", "")  // 取文件内容字符串
                     if (content.isBlank()) continue  // 内容为空跳过
-                    // 解析内容取出 author 字段，解析失败时作者返回 null
-                    val author = runCatching { globalAdapter<RuleSet>().fromJson(content) }  // 解析为 RuleSet
+                    val ruleSet = runCatching { globalAdapter<RuleSet>().fromJson(content) }  // 解析为 RuleSet
                         .onFailure { Logger.w("Gist 去重检查解析 $name 失败", it) }  // 解析失败输出警告
                         .getOrNull()  // 取结果或 null
-                        ?.author  // 取 author 字段
-                    return@runCatching true to author  // 已存在，返回作者名（可能为空串或 null）
+                        ?: continue  // 解析失败跳过该文件
+                    val author = GistRuleIndex.authorIfContains(ruleSet, ruleId)  // 按内容中的规则 ID 精确比对，不依赖文件名
+                    if (author != null) return@runCatching true to author  // 命中规则，返回所在文件作者
                 }
                 false to null  // 遍历结束未命中，返回不存在
             }

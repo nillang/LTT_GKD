@@ -1,6 +1,6 @@
-package com.ltt.gkd.data.subscription  // 声明包名，订阅模块所在的包
+package com.ltt.gkd.data.subscription
 
-import com.squareup.moshi.JsonClass  // 导入 Moshi 的 JsonClass 注解，用于自动生成 JSON 适配器
+import com.squareup.moshi.JsonClass
 
 /**
  * 订阅源类型（由 URL 归一化时自动识别，无需用户手选）。

@@ -1,12 +1,12 @@
-package com.ltt.gkd.service  // 声明包名，服务模块所在的包
+package com.ltt.gkd.service
 
-import android.content.Context  // 导入 Context
-import androidx.work.CoroutineWorker  // 导入协程 Worker 基类
-import androidx.work.WorkerParameters  // 导入 Worker 参数
-import com.ltt.gkd.App  // 导入应用单例
-import com.ltt.gkd.data.subscription.SubscriptionSyncer  // 导入订阅同步器
-import com.ltt.gkd.util.Logger  // 导入日志工具
-import kotlinx.coroutines.flow.first  // 导入 Flow.first
+import android.content.Context
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.ltt.gkd.App
+import com.ltt.gkd.data.subscription.SubscriptionSyncer
+import com.ltt.gkd.util.Logger
+import kotlinx.coroutines.flow.first
 
 /**
  * 订阅自动更新 Worker（WorkManager 周期任务）。

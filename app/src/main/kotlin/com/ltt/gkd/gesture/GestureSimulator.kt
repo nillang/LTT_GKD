@@ -1,15 +1,15 @@
-package com.ltt.gkd.gesture // 包声明：本文件属于手势包 com.ltt.gkd.gesture
+package com.ltt.gkd.gesture
 
-import android.accessibilityservice.AccessibilityService // 导入 AccessibilityService，提供 dispatchGesture
-import android.accessibilityservice.GestureDescription // 导入 GestureDescription，描述手势
-import android.graphics.Path // 导入 Path，构造手势轨迹
-import android.graphics.Rect // 导入 Rect，节点边界
-import android.view.accessibility.AccessibilityNodeInfo // 导入 AccessibilityNodeInfo，节点信息
-import com.ltt.gkd.util.Logger // 导入 Logger，日志
-import com.ltt.gkd.util.NodeUtils // 导入 NodeUtils，取节点中心/可点击祖先
-import kotlinx.coroutines.delay // 导入 delay，给系统分发时间
-import kotlinx.coroutines.suspendCancellableCoroutine // 导入 suspendCancellableCoroutine，回调转挂起
-import kotlin.coroutines.resume // 导入 resume，恢复协程
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import com.ltt.gkd.util.Logger
+import com.ltt.gkd.util.NodeUtils
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
  * 手势模拟器：执行节点点击 / 坐标点击。
@@ -44,6 +44,11 @@ class GestureSimulator(private val service: AccessibilityService) { // 构造：
      * @return 手势是否分发并完成
      */
     suspend fun tapAt(x: Float, y: Float, holdMs: Long = 40L): Boolean { // 入口：按坐标点击
+        val dm = service.resources.displayMetrics // 当前屏幕尺寸（旋转/分屏后以服务侧为准）
+        if (!GestureBounds.isInside(x, y, dm.widthPixels, dm.heightPixels)) { // 负值/NaN/越界会触发 Path bounds 异常
+            Logger.w("忽略越界点击坐标 ($x, $y)，屏幕 ${dm.widthPixels}x${dm.heightPixels}") // 记录原始坐标便于溯源规则/OCR
+            return false // 本次跳过失败，但不崩溃
+        }
         val path = Path().apply { moveTo(x, y) } // 在 (x,y) 创建路径起点
         val stroke = GestureDescription.StrokeDescription(path, 0L, holdMs) // 描边：起点 0、持续 holdMs
         val gesture = GestureDescription.Builder().addStroke(stroke).build() // 构造手势
@@ -88,8 +93,9 @@ class GestureSimulator(private val service: AccessibilityService) { // 构造：
             Logger.d("performAction(ACTION_CLICK) 成功") // 记录成功
             return true // 返回成功
         }
-        val rect = NodeUtils.nodeCenter(node) ?: run { // 取命中节点自身边界
-            Logger.w("节点无可点击坐标") // 打 warn 日志
+        val dm = service.resources.displayMetrics // 屏幕尺寸，用于过滤越界节点
+        val rect = NodeUtils.nodeCenter(node, dm.widthPixels, dm.heightPixels) ?: run { // 取命中节点自身边界
+            Logger.w("节点无可点击坐标（不可见或中心越界）") // 打 warn 日志
             return false // 返回失败
         }
         Logger.d("performAction 失败，回退坐标手势") // 记录回退

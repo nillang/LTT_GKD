@@ -1,18 +1,18 @@
 package com.ltt.gkd.notification.data
 
-import android.content.Context // 导入 Context，Robolectric 提供
-import androidx.test.core.app.ApplicationProvider // 导入 ApplicationProvider
-import com.ltt.gkd.notification.engine.IncomingNotification // 导入通知快照
-import com.ltt.gkd.notification.engine.NotificationFilterEngine // 导入引擎（组装结果端到端验证）
-import org.junit.Assert.assertEquals // 导入断言：相等
-import org.junit.Assert.assertNotNull // 导入断言：非空
-import org.junit.Assert.assertNull // 导入断言：空
-import org.junit.Assert.assertTrue // 导入断言：真
-import org.junit.Before // 导入 Before 注解
-import org.junit.Test // 导入 Test 注解
-import org.junit.runner.RunWith // 导入 Runner 注解
-import org.robolectric.RobolectricTestRunner // 导入 Robolectric 运行器
-import org.robolectric.annotation.Config // 导入 Robolectric 配置
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.ltt.gkd.notification.engine.IncomingNotification
+import com.ltt.gkd.notification.engine.NotificationFilterEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * NotificationModeStore 单元测试（§10.5 N2-a 任务①②⑥）。
@@ -57,6 +57,36 @@ class NotificationModeStoreTest {
     fun `智能与严格模式无动作覆盖`() {
         assertNull(store.mode("smart")?.actionOverride) // 智能模式不覆盖
         assertNull(store.mode("standard")?.actionOverride) // 标准模式不覆盖
+    }
+
+    @Test
+    fun `内置模式库规则字段完整`() {
+        store.modes.forEach { mode ->
+            assertTrue("${mode.id} 模式应有规则", mode.rules.isNotEmpty())
+            mode.rules.forEach { r ->
+                assertTrue("规则 id 不能为空", r.id.isNotBlank())
+                assertTrue("规则 name 不能为空: ${r.id}", r.name.isNotBlank())
+                assertTrue("规则优先级不得为负: ${r.id}", r.priority >= 0)
+                assertTrue("规则关键词列表不能为 null: ${r.id}", r.keywords.isNotEmpty() || r.channelId.isNotEmpty() || r.packageName.isNotEmpty())
+                // 渠道 ID 既可能是纯数字（小黑盒 109361），也可能是字符串（CONTENT / content_recommend），只校验非空白
+                if (r.channelId.isNotEmpty()) assertTrue("渠道 ID 不能是空白: ${r.id}", r.channelId.isNotBlank())
+            }
+        }
+    }
+
+    @Test
+    fun `小黑盒渠道规则只加 109361 且优先于应用级`() {
+        listOf("smart", "standard").forEach { modeId ->
+            val rules = store.mode(modeId)!!.rules.filter { it.packageName == "com.max.xiaoheihe" }
+            val channelRules = rules.filter { it.channelId == "109361" }
+            assertEquals("$modeId 应有且仅有一条 109361 渠道规则", 1, channelRules.size)
+            val channel = channelRules.single()
+            assertTrue("渠道规则不应带关键词", channel.keywords.isEmpty())
+            assertEquals(NotificationActionType.SILENCE, channel.action)
+            assertTrue("渠道规则优先级应高于应用级规则", channel.priority > rules.filter { it.channelId.isEmpty() }.maxOf { it.priority })
+            assertTrue("不得新增 109356/109365/109363 渠道规则",
+                rules.none { it.channelId in setOf("109356", "109365", "109363") })
+        }
     }
 
     @Test

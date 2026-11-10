@@ -1,6 +1,6 @@
-package com.ltt.gkd.notification.engine  // 声明包名，通知过滤引擎所在的包
+package com.ltt.gkd.notification.engine
 
-import com.ltt.gkd.notification.data.NotificationRule  // 导入通知规则数据类
+import com.ltt.gkd.notification.data.NotificationRule
 
 /**
  * 到达通知的抽象快照（§10.4 任务②）。
@@ -35,6 +35,23 @@ data class IncomingNotification(  // 到达通知快照数据类
  */
 class NotificationFilterEngine {  // 通知过滤引擎类
 
+    // 规则列表来自 StateFlow 不可变快照，同一实例可安全复用排序结果；
+    // 旧实现每条通知都重新 filter+sorted（O(n log n)），营销高峰时是纯浪费。
+    @Volatile
+    private var sortedSource: List<NotificationRule>? = null
+
+    @Volatile
+    private var sortedEnabled: List<NotificationRule> = emptyList()
+
+    private fun sortedEnabledRules(rules: List<NotificationRule>): List<NotificationRule> {
+        val cached = sortedSource
+        if (cached == rules) return sortedEnabled // 同一快照直接复用
+        val sorted = rules.filter { it.enabled }.sortedByDescending { it.priority }
+        sortedSource = rules
+        sortedEnabled = sorted
+        return sorted
+    }
+
     /**
      * 评估到达通知，返回首条命中的规则。
      *
@@ -46,12 +63,9 @@ class NotificationFilterEngine {  // 通知过滤引擎类
      * @param incoming 到达通知快照
      * @return 按 [NotificationRule.priority] 降序遍历的首条命中规则；无命中或命中护栏返回 null（放行）
      */
-    fun evaluate(rules: List<NotificationRule>, incoming: IncomingNotification): NotificationRule? {  // 评估方法
-        if (isProtectedByGuardrail(incoming)) return null  // 护栏优先：受保护通知强制放行（先于一切规则）
-        return rules.asSequence()  // 序列惰性遍历，命中即停
-            .filter { it.enabled }  // 跳过禁用规则
-            .sortedByDescending { it.priority }  // 按优先级降序（稳定排序保持同优先级原始顺序）
-            .firstOrNull { matches(it, incoming) }  // 首条匹配的规则
+    fun evaluate(rules: List<NotificationRule>, incoming: IncomingNotification): NotificationRule? {
+        if (isProtectedByGuardrail(incoming)) return null
+        return sortedEnabledRules(rules).firstOrNull { matches(it, incoming) }
     }
 
     companion object {  // 纯函数匹配与护栏（companion 便于单测直接调用）

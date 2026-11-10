@@ -1,12 +1,13 @@
-package com.ltt.gkd.action // 包声明：本文件属于动作执行包 com.ltt.gkd.action
+package com.ltt.gkd.action
 
-import android.accessibilityservice.AccessibilityService // 导入 AccessibilityService，用于全局返回动作
-import android.view.accessibility.AccessibilityNodeInfo // 导入 AccessibilityNodeInfo，命中节点
-import com.ltt.gkd.gesture.GestureSimulator // 导入 GestureSimulator，统一调度点击
-import com.ltt.gkd.data.rule.ActionType // 导入 ActionType，动作类型枚举
-import com.ltt.gkd.data.rule.MatchAction // 导入 MatchAction，规则动作配置
-import com.ltt.gkd.util.Logger // 导入 Logger，日志
-import com.ltt.gkd.util.NodeUtils // 导入 NodeUtils，取节点中心
+import android.accessibilityservice.AccessibilityService
+import android.view.accessibility.AccessibilityNodeInfo
+import com.ltt.gkd.gesture.GestureBounds
+import com.ltt.gkd.gesture.GestureSimulator
+import com.ltt.gkd.data.rule.ActionType
+import com.ltt.gkd.data.rule.MatchAction
+import com.ltt.gkd.util.Logger
+import com.ltt.gkd.util.NodeUtils
 
 /**
  * 执行规则命中的动作。
@@ -53,9 +54,14 @@ class ActionExecutor(
             }
             ActionType.CLICK_COORD -> { // 坐标点击
                 // 坐标点击：基于节点中心坐标做手势点击
-                val rect = NodeUtils.nodeCenter(node) // 取节点边界
+                val dm = service.resources.displayMetrics // 屏幕尺寸
+                val rect = NodeUtils.nodeCenter(node, dm.widthPixels, dm.heightPixels) // 取节点边界（越界节点返回 null）
                 if (rect == null) { // 节点无边界
-                    Logger.w("CLICK_COORD 但节点无坐标") // 打 warn 日志
+                    Logger.w("CLICK_COORD 但节点无坐标（不可见或中心越界）") // 打 warn 日志
+                    return false // 返回失败
+                }
+                if (!GestureBounds.isInside(rect.exactCenterX(), rect.exactCenterY(), dm.widthPixels, dm.heightPixels)) { // 二次校验中心点
+                    Logger.w("CLICK_COORD 中心越界 (${rect.centerX()}, ${rect.centerY()})") // 记录原始边界便于溯源
                     return false // 返回失败
                 }
                 // §5.42 可观测性：记录实际点击坐标——多候选场景下（如小蚕"双跳过"按钮）
@@ -66,6 +72,11 @@ class ActionExecutor(
                 // 纯坐标手势点击（如 OCR 命中后传入的屏幕坐标）
                 if (coord == null) { // 未提供坐标
                     Logger.w("GESTURE_TAP 但未提供坐标") // 打 warn 日志
+                    return false // 返回失败
+                }
+                val dm = service.resources.displayMetrics // 屏幕尺寸
+                if (!GestureBounds.isInside(coord.x.toFloat(), coord.y.toFloat(), dm.widthPixels, dm.heightPixels)) { // 远程/OCR 坐标可能越界
+                    Logger.w("GESTURE_TAP 坐标越界 (${coord.x}, ${coord.y})，屏幕 ${dm.widthPixels}x${dm.heightPixels}") // 记录来源坐标
                     return false // 返回失败
                 }
                 gesture.tapAt(coord.x.toFloat(), coord.y.toFloat()).also { // 调用坐标点击

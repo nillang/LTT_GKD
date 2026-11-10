@@ -3,7 +3,7 @@
 import openpyxl
 from copy import copy
 
-path = r'docs/LTT_GKD_项目进度跟踪_v3.xlsx'
+path = r'docs/资源/进度-项目跟踪-v3-2026-11-07.xlsx'
 wb = openpyxl.load_workbook(path)
 D = '2026-09-11'
 

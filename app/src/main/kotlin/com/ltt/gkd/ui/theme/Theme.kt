@@ -1,15 +1,15 @@
-package com.ltt.gkd.ui.theme // 声明包名
+﻿package com.ltt.gkd.ui.theme
 
-import android.os.Build // 导入 Build 用于判断系统版本
-import androidx.compose.foundation.isSystemInDarkTheme // 导入判断深色主题函数
-import androidx.compose.material3.MaterialTheme // 导入 MaterialTheme
-import androidx.compose.material3.darkColorScheme // 导入深色配色方案构造器
-import androidx.compose.material3.dynamicDarkColorScheme // 导入动态深色配色
-import androidx.compose.material3.dynamicLightColorScheme // 导入动态亮色配色
-import androidx.compose.material3.lightColorScheme // 导入亮色配色方案构造器
-import androidx.compose.runtime.Composable // 导入 Composable 注解
-import androidx.compose.ui.graphics.Color // 导入颜色
-import androidx.compose.ui.platform.LocalContext // 导入本地上下文
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 
 /**
  * LTT_GKD 主主题入口（UI v5 深青色调色板）。
@@ -96,6 +96,6 @@ private val DarkColorScheme = darkColorScheme( // 深色配色
     onSurface = Color(0xFFE0E3E1),              // Surface 上的文字色
     surfaceVariant = Color(0xFF3F4946),         // Surface 变体：分隔线/次要背景
     onSurfaceVariant = Color(0xFFBEC9C4),       // Surface 变体上的文字色
-    outline = Color(0xFF89938F),                // 描边色
+    outline = Color(0xFF89938F),
     outlineVariant = Color(0xFF3F4946)          // 描边变体
 )

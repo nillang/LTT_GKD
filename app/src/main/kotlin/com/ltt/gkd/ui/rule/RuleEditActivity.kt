@@ -1,26 +1,35 @@
-package com.ltt.gkd.ui.rule // 声明包名
+package com.ltt.gkd.ui.rule
 
-import android.content.Context // 导入 Context 基类
-import android.content.Intent // 导入 Intent，用于跳转
-import android.os.Bundle // 导入 Bundle，用于状态保存
-import android.widget.Toast // 导入 Toast 提示
-import androidx.activity.ComponentActivity // 导入 ComponentActivity
-import androidx.activity.compose.setContent // 导入 setContent 挂载 Compose
-import com.ltt.gkd.App // 导入应用入口类
-import com.ltt.gkd.data.rule.Rule // 导入规则数据类
-import com.ltt.gkd.data.rule.RuleRepository // 导入规则仓库
-import com.ltt.gkd.data.rule.RuleTemplate // 导入规则模板枚举
-import com.ltt.gkd.data.rule.toRule // 导入模板转规则扩展
-import com.ltt.gkd.data.subscription.GistClient // 导入 Gist 客户端
-import com.ltt.gkd.util.DeviceIdProvider // 导入设备 ID 提供者
-import com.ltt.gkd.util.Logger // 导入日志工具
-import com.ltt.gkd.util.launchSafe // 导入安全启动协程辅助
-import com.ltt.gkd.ui.rule.RuleEditScreen // 导入规则编辑 Composable
-import com.ltt.gkd.ui.theme.LTTGKDTheme // 导入应用主题
-import kotlinx.coroutines.Dispatchers // 导入调度器
-import kotlinx.coroutines.flow.first // 导入 Flow.first
-import kotlinx.coroutines.launch // 导入协程启动
-import kotlinx.coroutines.withContext // 导入切换上下文
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
+import com.ltt.gkd.App
+import com.ltt.gkd.data.rule.Rule
+import com.ltt.gkd.data.rule.RuleRepository
+import com.ltt.gkd.data.rule.RuleTemplate
+import com.ltt.gkd.data.rule.toRule
+import com.ltt.gkd.data.subscription.GistClient
+import com.ltt.gkd.util.DeviceIdProvider
+import com.ltt.gkd.util.Logger
+import com.ltt.gkd.util.launchSafe
+import com.ltt.gkd.ui.rule.RuleEditScreen
+import com.ltt.gkd.ui.theme.LTTGKDTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 规则编辑控制器。
@@ -54,11 +63,11 @@ class RuleEditActivity : ComponentActivity() { // 规则编辑 Activity
             runCatching { RuleTemplate.valueOf(it) }.getOrNull() // 失败返回 null
         }
 
-        // 编辑模式：从本地文件同步按 ID 读取，避免主线程 reload 全量
+        // 编辑模式：异步按 ID 读取（R-m6，IO 线程），首帧先显示 loading；
         // 模板模式：调用 RuleTemplate.toRule 生成初始规则
         // 默认：构造一条空规则，包名带 _splash 后缀作为默认 id
         val initial: Rule = if (initialId.isNotEmpty()) { // 有 ID 表示编辑
-            repo.findRuleByIdSync(initialId) ?: Rule(id = initialId, name = "") // 取不到则用空规则兜底
+            Rule(id = initialId, name = "") // 占位，实际规则异步加载后替换
         } else if (template != null) { // 有模板
             template.toRule(packageName = initialPkg, appLabel = initialName) // 模板生成规则
         } else { // 默认空规则
@@ -68,36 +77,53 @@ class RuleEditActivity : ComponentActivity() { // 规则编辑 Activity
                 packageName = initialPkg // 包名
             )
         }
+        // 编辑模式先置 null 触发 loading，避免主线程读盘；加载完成后原子替换
+        var loading by mutableStateOf(initialId.isNotEmpty()) // 是否仍在加载
+        var loadedRule by mutableStateOf(initial) // 当前初始规则
+
+        if (initialId.isNotEmpty()) { // 仅编辑模式需要异步读取
+            lifecycleScope.launch { // 生命周期感知协程，页面销毁自动取消
+                val found = repo.findRuleById(initialId) // IO 线程读取单条规则
+                loadedRule = found ?: Rule(id = initialId, name = "") // 取不到则用空规则兜底
+                loading = false // 关闭 loading
+            }
+        }
 
         setContent { // 挂载 Compose
             LTTGKDTheme { // 应用主题
-                RuleEditScreen( // 规则编辑组件
-                    initial = initial, // 初始规则
-                    initialTemplate = template, // 初始模板
-                    onSave = { rule -> // 保存回调
-                        val ctx = this // 当前 Activity
-                        launchSafe { // 安全启动协程
-                            // 保存到本地 filesDir/rules/local/manual_<id>.json
-                            val ok = repo.saveLocalRule(rule) // 保存到本地
-                            val msg = if (ok) "已保存到本地：${rule.name}" else "保存失败，请查看日志" // 结果文案
-                            withContext(Dispatchers.Main) { // 切主线程显示 Toast + finish
-                                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() // Toast
-                                if (ok) finish() // 保存成功则关闭
-                            }
-                        }
-                    },
-                    onUpload = { rule -> // 上传回调
-                        val ctx = this // 当前 Activity
-                        launchSafe { // 安全启动协程
-                            // 通过 GistClient 上传到 GitHub Gist
-                            val ok = uploadRule(rule) // 上传
-                            val msg = if (ok) "已上传：${rule.name}" else "上传失败，检查 Token/网络/日志" // 结果文案
-                            withContext(Dispatchers.Main) { // 切主线程显示 Toast
-                                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() // Toast
-                            }
-                        }
+                if (loading) { // 加载中：显示进度指示，避免空规则闪现
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { // 居中容器
+                        CircularProgressIndicator() // 加载指示
                     }
-                )
+                } else {
+                    RuleEditScreen( // 规则编辑组件
+                        initial = loadedRule, // 初始规则
+                        initialTemplate = template, // 初始模板
+                        onSave = { rule -> // 保存回调
+                            val ctx = this // 当前 Activity
+                            launchSafe { // 安全启动协程
+                                // 保存到本地 filesDir/rules/local/manual_<id>.json
+                                val ok = repo.saveLocalRule(rule) // 保存到本地
+                                val msg = if (ok) "已保存到本地：${rule.name}" else "保存失败，请查看日志" // 结果文案
+                                withContext(Dispatchers.Main) { // 切主线程显示 Toast + finish
+                                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() // Toast
+                                    if (ok) finish() // 保存成功则关闭
+                                }
+                            }
+                        },
+                        onUpload = { rule -> // 上传回调
+                            val ctx = this // 当前 Activity
+                            launchSafe { // 安全启动协程
+                                // 通过 GistClient 上传到 GitHub Gist
+                                val ok = uploadRule(rule) // 上传
+                                val msg = if (ok) "已上传：${rule.name}" else "上传失败，检查 Token/网络/日志" // 结果文案
+                                withContext(Dispatchers.Main) { // 切主线程显示 Toast
+                                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() // Toast
+                                }
+                            }
+                        }
+                    )
+                }
             }
         }
     }

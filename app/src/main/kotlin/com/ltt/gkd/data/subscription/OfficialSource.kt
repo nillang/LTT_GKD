@@ -1,4 +1,4 @@
-package com.ltt.gkd.data.subscription  // 声明包名，订阅模块所在的包
+package com.ltt.gkd.data.subscription
 
 /**
  * 官方规则源配置（开发者维护的默认订阅源）。

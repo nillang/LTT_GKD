@@ -1,10 +1,10 @@
-package com.ltt.gkd.notification.data  // 声明包名，通知管理数据层所在的包
+package com.ltt.gkd.notification.data
 
-import android.content.Context  // 导入 Context，读 assets 内置模式库
-import com.ltt.gkd.util.Logger  // 导入日志工具
-import com.ltt.gkd.util.globalAdapter  // 导入全局 Moshi 适配器扩展
-import kotlinx.coroutines.Dispatchers  // 导入协程调度器
-import kotlinx.coroutines.withContext  // 导入 withContext，IO 线程读 assets
+import android.content.Context
+import com.ltt.gkd.util.Logger
+import com.ltt.gkd.util.globalAdapter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 拦截模式存储（§10.5 N2-a 任务②）。
@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext  // 导入 withContext，IO 线程读 asse
  *    合成喂给引擎的最终规则列表——这是模式体系的核心逻辑（引擎纯函数不动）。
  *
  * 组装规则（设计决策，2026-10-09）：
- * - 模式规则按 [NotificationMode.actionOverride] 覆盖动作（观察模式 → 全部 LOG_ONLY）；
+ * - 模式规则按 [NotificationMode.actionOverride] 覆盖动作（§5.46 观察模式移除后现行模式均无覆盖，该分支为预留逻辑）；
  * - **用户自定义规则永远叠加**在任意模式之上；
  * - **用户规则优先级 +1000 提升**：用户显式创建的规则意图强于预置词库——
  *   例：用户建"某应用仅记录"规则观察，而预置电商词库会对该应用静默时，用户意图必须胜出
@@ -41,7 +41,7 @@ class NotificationModeStore(private val context: Context) {  // 拦截模式存�
     /**
      * 按模式 ID 取预置模式；不存在返回 null（UI 兜底显示无模式）。
      *
-     * @param id 模式 ID（observe / smart / standard / strict）
+     * @param id 模式 ID（smart / standard / strict）
      */
     fun mode(id: String): NotificationMode? = library.modes.firstOrNull { it.id == id }  // 查模式方法
 

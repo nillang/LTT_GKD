@@ -1,74 +1,74 @@
-package com.ltt.gkd.ui.app // 声明包名
+﻿package com.ltt.gkd.ui.app
 
-import android.content.ClipData // 导入剪贴板数据
-import android.content.ClipboardManager // 导入剪贴板管理器
-import android.content.Context // 导入 Context
-import android.graphics.Bitmap // 导入位图
-import android.graphics.Canvas // 导入画布
-import android.graphics.drawable.BitmapDrawable // 导入位图 Drawable
-import android.graphics.drawable.Drawable // 导入 Drawable 基类
-import android.widget.Toast // 导入 Toast
-import androidx.compose.foundation.background // 导入背景修饰符
-import androidx.compose.foundation.clickable // 导入点击修饰符
-import androidx.compose.foundation.layout.Arrangement // 导入排列方向
-import androidx.compose.foundation.layout.Box // 导入 Box
-import androidx.compose.foundation.layout.Column // 导入纵向容器
-import androidx.compose.foundation.layout.Row // 导入横向容器
-import androidx.compose.foundation.layout.Spacer // 导入占位
-import androidx.compose.foundation.layout.fillMaxSize // 导入填满尺寸
-import androidx.compose.foundation.layout.fillMaxWidth // 导入填满宽度
-import androidx.compose.foundation.layout.height // 导入高度
-import androidx.compose.foundation.layout.padding // 导入内边距
-import androidx.compose.foundation.layout.size // 导入尺寸
-import androidx.compose.foundation.lazy.LazyColumn // 导入懒加载列表
-import androidx.compose.foundation.lazy.items // 导入 items 函数
-import androidx.compose.foundation.text.KeyboardOptions // 导入键盘选项
-import androidx.compose.material.icons.Icons // 导入图标集合
-import androidx.compose.material.icons.filled.Clear // 导入清空图标
-import androidx.compose.material.icons.filled.ContentCopy // 导入复制图标
-import androidx.compose.material.icons.filled.RestartAlt // 导入重置图标
-import androidx.compose.material.icons.filled.Search // 导入搜索图标
-import androidx.compose.material3.CircularProgressIndicator // 导入加载指示器
-import androidx.compose.material3.ExperimentalMaterial3Api // 导入实验性 API
-import androidx.compose.material3.FilterChip // 导入筛选 Chip
-import androidx.compose.material3.Icon // 导入图标组件
-import androidx.compose.material3.IconButton // 导入图标按钮
-import androidx.compose.material3.MaterialTheme // 导入主题
-import androidx.compose.material3.OutlinedTextField // 导入描边文本框
-import androidx.compose.material3.Scaffold // 导入骨架
-import androidx.compose.material3.Surface // 导入 Surface
-import androidx.compose.material3.Switch // 导入开关
-import androidx.compose.material3.Text // 导入文本
-import androidx.compose.material3.TopAppBar // 导入顶部栏
-import androidx.compose.material3.AlertDialog // 导入对话框
-import androidx.compose.material3.TextButton // 导入文本按钮
-import androidx.compose.runtime.Composable // 导入 Composable 注解
-import androidx.compose.runtime.LaunchedEffect // 导入一次性副作用
-import androidx.compose.runtime.collectAsState // 导入 collectAsState
-import androidx.compose.runtime.getValue // 导入 getValue
-import androidx.compose.runtime.mutableStateOf // 导入可变状态
-import androidx.compose.runtime.remember // 导入 remember
-import androidx.compose.runtime.rememberCoroutineScope // 导入协程作用域
-import androidx.compose.runtime.setValue // 导入 setValue
-import androidx.compose.ui.Alignment // 导入对齐
-import androidx.compose.ui.Modifier // 导入修饰符
-import androidx.compose.ui.graphics.asImageBitmap // 导入 Bitmap 转 ImageBitmap
-import androidx.compose.ui.platform.LocalContext // 导入本地上下文
-import androidx.compose.ui.res.stringResource // 导入字符串资源
-import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
-import androidx.compose.ui.text.input.ImeAction // 导入软键盘动作
-import androidx.compose.ui.text.input.KeyboardType // 导入键盘类型
-import androidx.compose.ui.unit.dp // 导入 dp
-import androidx.compose.ui.unit.sp // 导入 sp
-import com.ltt.gkd.R // 导入资源 ID
-import com.ltt.gkd.data.app.AppInfo // 导入应用信息
-import com.ltt.gkd.data.app.AppListRepository // 导入应用列表仓库
-import com.ltt.gkd.data.app.WhitelistStore // 导入白名单存储
-import kotlinx.coroutines.Dispatchers // 导入调度器
-import kotlinx.coroutines.flow.MutableStateFlow // 导入可变状态流
-import kotlinx.coroutines.flow.asStateFlow // 导入只读流转换
-import kotlinx.coroutines.launch // 导入协程启动
-import kotlinx.coroutines.withContext // 导入切换上下文
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ltt.gkd.R
+import com.ltt.gkd.data.app.AppInfo
+import com.ltt.gkd.data.app.AppListRepository
+import com.ltt.gkd.data.app.WhitelistStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 顶部筛选模式。 */
 private enum class FilterMode { ALL, WHITELISTED, UNWHITELISTED } // 全部/已白名单/待跳过三种筛选
@@ -130,7 +130,7 @@ fun AppListScreen( // 应用列表主组件
     Scaffold( // 骨架
         topBar = { // 顶部栏
             TopAppBar( // 顶部应用栏
-                title = { Text(stringResource(R.string.title_app_list)) }, // 标题
+                title = { Text(stringResource(R.string.title_app_list)) },
                 actions = { // 操作区
                     IconButton(onClick = { showResetDialog = true }) { // 重置按钮
                         Icon( // 重置图标
@@ -147,18 +147,18 @@ fun AppListScreen( // 应用列表主组件
                 SearchBox( // 搜索框
                     keyword = keyword, // 关键字
                     onKeywordChange = { keyword = it }, // 更新关键字
-                    onClear = { keyword = "" } // 清空
+                    onClear = { keyword = "" }
                 )
-                Spacer(Modifier.height(8.dp)) // 间距
+                Spacer(Modifier.height(8.dp))
                 FilterRow( // 筛选行
                     filter = filter, // 当前模式
                     onFilterChange = { filter = it } // 切换
                 )
-                Spacer(Modifier.height(4.dp)) // 间距
+                Spacer(Modifier.height(4.dp))
                 Text( // 总数文案
                     stringResource(R.string.app_list_total, filtered.size), // 文案带数量
-                    fontSize = 12.sp, // 字号
-                    color = MaterialTheme.colorScheme.outline, // 描边色
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.padding(vertical = 4.dp) // 上下间距
                 )
                 if (loading) { // 加载中
@@ -168,8 +168,8 @@ fun AppListScreen( // 应用列表主组件
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { // 居中纵向
                             CircularProgressIndicator() // 圆形进度条
-                            Spacer(Modifier.height(8.dp)) // 间距
-                            Text("加载中...", color = MaterialTheme.colorScheme.outline) // 文案
+                            Spacer(Modifier.height(8.dp))
+                            Text("加载中...", color = MaterialTheme.colorScheme.outline)
                         }
                     }
                 } else if (filtered.isEmpty()) { // 空列表
@@ -184,7 +184,7 @@ fun AppListScreen( // 应用列表主组件
                                 filter == FilterMode.UNWHITELISTED -> "所有应用都在白名单" // 待跳过模式
                                 else -> "未发现任何应用" // 兜底
                             },
-                            color = MaterialTheme.colorScheme.outline // 描边色
+                            color = MaterialTheme.colorScheme.outline
                         )
                     }
                 } else { // 有数据
@@ -205,7 +205,7 @@ fun AppListScreen( // 应用列表主组件
                                     copyToClipboard(ctx, info.packageName) // 复制包名
                                     Toast.makeText( // Toast 提示
                                         ctx, // 上下文
-                                        "已复制包名: ${info.packageName}", // 文案
+                                        "已复制包名: ${info.packageName}",
                                         Toast.LENGTH_SHORT // 短时
                                     ).show()
                                 }
@@ -220,17 +220,17 @@ fun AppListScreen( // 应用列表主组件
     if (showResetDialog) { // 显示重置对话框
         AlertDialog( // 对话框
             onDismissRequest = { showResetDialog = false }, // 关闭即清空
-            title = { Text("重置白名单") }, // 标题
+            title = { Text("重置白名单") },
             text = { Text("恢复默认（仅保留系统应用），确定？") }, // 内容
             confirmButton = { // 确认
                 TextButton(onClick = { // 点击重置
                     scope.launch { whitelist.reset() } // 异步重置
                     showResetDialog = false // 关闭对话框
                     Toast.makeText(ctx, "已重置", Toast.LENGTH_SHORT).show() // 提示
-                }) { Text("确定") } // 文案
+                }) { Text("确定") }
             },
-            dismissButton = { // 取消
-                TextButton(onClick = { showResetDialog = false }) { Text("取消") } // 关闭
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) { Text("取消") }
             }
         )
     }
@@ -250,22 +250,22 @@ private fun FilterRow( // 筛选行
 ) {
     Row( // 横向容器
         modifier = Modifier.fillMaxWidth(), // 占满
-        horizontalArrangement = Arrangement.spacedBy(8.dp) // 间距
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         FilterChip( // 全部 Chip
             selected = filter == FilterMode.ALL, // 是否选中
             onClick = { onFilterChange(FilterMode.ALL) }, // 点击切换
-            label = { Text(stringResource(R.string.app_list_all)) } // 文案
+            label = { Text(stringResource(R.string.app_list_all)) }
         )
         FilterChip( // 已白名单 Chip
             selected = filter == FilterMode.WHITELISTED, // 是否选中
             onClick = { onFilterChange(FilterMode.WHITELISTED) }, // 点击切换
-            label = { Text(stringResource(R.string.app_list_whitelisted)) } // 文案
+            label = { Text(stringResource(R.string.app_list_whitelisted)) }
         )
         FilterChip( // 待跳过 Chip
             selected = filter == FilterMode.UNWHITELISTED, // 是否选中
             onClick = { onFilterChange(FilterMode.UNWHITELISTED) }, // 点击切换
-            label = { Text(stringResource(R.string.app_list_unwhitelisted)) } // 文案
+            label = { Text(stringResource(R.string.app_list_unwhitelisted)) }
         )
     }
 }
@@ -334,9 +334,10 @@ private fun AppItemRow( // 单行
     Row( // 横向布局
         modifier = Modifier // 修饰符链
             .fillMaxWidth() // 占满
+            .clickable(onClick = onClick) // 整行点击（复制包名），此前只写了文档没有挂手势
             .background(bgColor, MaterialTheme.shapes.small) // 背景与圆角
-            .padding(vertical = 6.dp, horizontal = 4.dp), // 内边距
-        verticalAlignment = Alignment.CenterVertically // 垂直居中
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         val ctx = LocalContext.current // 取上下文
         val iconBitmap = remember(info.packageName) { // 按包名记忆图标
@@ -356,34 +357,34 @@ private fun AppItemRow( // 单行
                 Text("?", color = MaterialTheme.colorScheme.outline) // 问号占位
             }
         }
-        Spacer(Modifier.size(12.dp)) // 间距
+        Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) { // 信息列
             Row(verticalAlignment = Alignment.CenterVertically) { // 名称行
                 Text( // 应用名
                     info.label, // 应用名
-                    fontSize = 15.sp, // 字号
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium // 中粗体
                 )
                 if (info.isSystem) { // 系统应用标记
                     Text( // 系统标记
-                        " 系统", // 文案
+                        " 系统",
                         fontSize = 10.sp, // 小字号
-                        color = MaterialTheme.colorScheme.outline // 描边色
+                        color = MaterialTheme.colorScheme.outline
                     )
                 }
             }
             Text( // 包名
                 info.packageName, // 包名
-                fontSize = 11.sp, // 字号
-                color = MaterialTheme.colorScheme.outline // 描边色
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.outline
             )
             Text( // 版本与状态
                 buildString { // 拼接字符串
                     append("v${info.versionName ?: "?"}") // 版本号
                     if (!info.isEnabled) append(" · 已停用") // 停用标记
                 },
-                fontSize = 10.sp, // 字号
-                color = MaterialTheme.colorScheme.outline // 描边色
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.outline
             )
         }
         // 白名单 Switch

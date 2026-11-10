@@ -1,20 +1,94 @@
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.devtools.ksp")
 }
 
+// ---------------- 构建身份（B5 / D-M3） ----------------
+// versionCode = yyMMdd * 100 + 当天序号（0..99）；序号由 CI 传 BUILD_SEQ，本地取 git 提交数。
+// 超过 99 会与次日 versionCode 冲突，直接拒绝构建而不是取模掩盖。
+fun execGit(vararg args: String): String = try {
+    providers.exec { commandLine("git", *args) }.standardOutput.asText.get().trim()
+} catch (e: Exception) {
+    ""
+}
+
+val gitSha = execGit("rev-parse", "--short=12", "HEAD").ifBlank { "nogit" }
+val gitDirty = execGit("status", "--porcelain").isNotEmpty()
+val gitCount = execGit("rev-list", "--count", "HEAD").toIntOrNull() ?: 0
+val rawBuildSeq = System.getenv("BUILD_SEQ")?.toIntOrNull() ?: gitCount
+require(rawBuildSeq in 0..99) {
+    "构建序号 $rawBuildSeq 超出 0..99：versionCode 会与次日构建冲突，拒绝构建"
+}
+val buildSeq = rawBuildSeq
+// BUILD_DATE（yyMMdd）用于可复现构建；默认取本地日期。跨零点重出同批次包时可显式固定。
+val buildDate = (System.getenv("BUILD_DATE") ?: SimpleDateFormat("yyMMdd", Locale.US).format(Date()))
+    .toIntOrNull()
+    ?: throw GradleException("BUILD_DATE 必须是 yyMMdd 六位数字")
+val computedVersionCode = buildDate * 100 + buildSeq
+
+/** 源码指纹：用于把 APK 对回具体工作区内容（避免"只靠 versionName"无法定位脏构建）。 */
+fun sourceFingerprint(): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    listOf(project.file("src/main"), project.file("build.gradle.kts")).forEach { root ->
+        val files = if (root.isDirectory) {
+            root.walkTopDown().filter { it.isFile }.sortedBy { it.path }.toList()
+        } else {
+            listOf(root)
+        }
+        files.forEach { file ->
+            digest.update(file.relativeTo(project.projectDir).path.toByteArray())
+            digest.update(file.readBytes())
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }.take(16)
+}
+
+val sourceFingerprintValue = sourceFingerprint()
+
+// 本地发布签名：keystore.properties 不入库；release 缺密钥时直接失败，绝不回退 debug 签名。
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) keystorePropertiesFile.inputStream().use { load(it) }
+}
+val hasReleaseKeystore = keystorePropertiesFile.exists() &&
+    keystoreProperties.getProperty("storeFile") != null
+
 android {
     namespace = "com.ltt.gkd"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.ltt.gkd"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 35
+        // 版本号即构建身份：yyMMdd*100 + 当天序号（本地/CI 均可反推构建日期）
+        versionCode = computedVersionCode
+        versionName = "1.0.0.$computedVersionCode"
         vectorDrawables.useSupportLibrary = true
+        // D-M3：把构建身份写进 BuildConfig，便于崩溃报告/日志/诊断包关联到源码状态
+        buildConfigField("String", "BUILD_GIT_SHA", "\"$gitSha\"")
+        buildConfigField("boolean", "BUILD_GIT_DIRTY", gitDirty.toString())
+        buildConfigField("String", "BUILD_SOURCE_HASH", "\"$sourceFingerprintValue\"")
+        buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
+        buildConfigField("int", "BUILD_SEQ", buildSeq.toString())
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -25,7 +99,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            // release 必须使用发布签名；缺失时由下方任务级校验直接失败（避免产出 debug 签名的"正式包"）
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
         }
         debug {
             isMinifyEnabled = false
@@ -43,6 +122,8 @@ android {
 
     buildFeatures {
         compose = true
+        // 构建身份字段（版本/源码指纹）需要 BuildConfig
+        buildConfig = true
     }
 
     composeOptions {
@@ -64,6 +145,19 @@ android {
     }
 }
 
+// release 缺发布密钥：在打包任务执行前直接失败，杜绝"debug 签名的正式包"流出。
+if (!hasReleaseKeystore) {
+    tasks.matching { it.name == "packageRelease" || it.name == "packageReleaseBundle" }
+        .configureEach {
+            doFirst {
+                throw GradleException(
+                    "release 构建缺少 keystore.properties 或 storeFile，已拒绝构建。" +
+                        "请配置发布密钥后重试；不再回退 debug 签名。"
+                )
+            }
+        }
+}
+
 dependencies {
     // AndroidX 基础
     implementation("androidx.core:core-ktx:1.13.1")
@@ -74,7 +168,6 @@ dependencies {
     // Compose
     implementation(platform("androidx.compose:compose-bom:2024.09.02"))
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
@@ -112,6 +205,10 @@ dependencies {
     // Robolectric：让需要 Android Context/Keystore 的单元测试在 JVM 跑
     testImplementation("org.robolectric:robolectric:4.13")
     testImplementation("androidx.test:core:1.6.1")  // ApplicationProvider 依赖
+    // Compose 交互回归测试（Robolectric 下运行，验证点击手势确实绑定到回调）
+    testImplementation(platform("androidx.compose:compose-bom:2024.09.02"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     // AndroidX Instrumented Test（androidTest）依赖
     androidTestImplementation("androidx.test.ext:junit:1.2.1")  // AndroidJUnit4 runner

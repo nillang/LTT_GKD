@@ -23,11 +23,47 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install platform 35
+        run: sdkmanager "platforms;android-35"
+
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
+      # release 缺 keystore.properties 会被 Gradle 主动拒绝（不回退 debug 签名），
+      # 因此 CI 现场生成一次性密钥，仅用于验证 R8/资源压缩/keep 规则能打包通过。
+      # 该密钥每次运行重建且不入库，CI 产出的 release APK 不是正式发布包。
+      - name: Prepare CI signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore ci-release.jks -storepass ci123456 -keypass ci123456 \
+            -alias ci -keyalg RSA -keysize 2048 -validity 1 \
+            -dname "CN=CI, OU=CI, O=CI, L=CI, S=CI, C=CN"
+          printf '%s\n' \
+            'storeFile=ci-release.jks' \
+            'storePassword=ci123456' \
+            'keyAlias=ci' \
+            'keyPassword=ci123456' > keystore.properties
+
+      # 版本号 = yyMMdd * 100 + seq（B5：构建身份可追溯）
+      # seq 必须取模到 0..99：Gradle 侧对越界序号直接拒绝构建，避免 versionCode 回绕。
+      # TZ 固定为 Asia/Shanghai，与本地构建、文档记录的构建日期口径一致（CI 默认 UTC 会差一天）。
       - name: Assemble Debug APK
+        env:
+          BUILD_SEQ: ${{ github.run_number % 100 }}
+          TZ: Asia/Shanghai
         run: ./gradlew assembleDebug
+
+      - name: Assemble Release APK
+        env:
+          BUILD_SEQ: ${{ github.run_number % 100 }}
+          TZ: Asia/Shanghai
+        run: ./gradlew assembleRelease
+
+      - name: Lint
+        run: ./gradlew lintDebug
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
@@ -38,6 +74,14 @@ jobs:
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+
+      - name: Upload Release APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
 
       - name: Upload test results

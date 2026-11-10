@@ -1,6 +1,6 @@
-package com.ltt.gkd.ui.theme // 声明包名
+package com.ltt.gkd.ui.theme
 
-import androidx.compose.ui.graphics.Color // 导入 Compose 颜色
+import androidx.compose.ui.graphics.Color
 
 /**
  * LTT_GKD 品牌色（UI v5 设计稿）。

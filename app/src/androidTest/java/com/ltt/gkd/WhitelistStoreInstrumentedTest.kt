@@ -1,16 +1,16 @@
-package com.ltt.gkd  // 测试包名与被测应用一致
+package com.ltt.gkd
 
-import androidx.test.ext.junit.runners.AndroidJUnit4  // AndroidJUnit4 测试 runner
-import androidx.test.platform.app.InstrumentationRegistry  // InstrumentationRegistry，取目标上下文
-import com.ltt.gkd.data.app.WhitelistStore  // 被测的白名单存储
-import kotlinx.coroutines.delay  // delay suspend 函数，用于轮询等待
-import kotlinx.coroutines.flow.first  // Flow.first 取首值，等待流条件满足
-import kotlinx.coroutines.runBlocking  // runBlocking 驱动 suspend 函数
-import org.junit.Assert.assertFalse  // assertFalse 断言
-import org.junit.Assert.assertTrue  // assertTrue 断言
-import org.junit.Before  // @Before 注解，测试前置初始化
-import org.junit.Test  // @Test 注解，标记测试方法
-import org.junit.runner.RunWith  // @RunWith 注解，指定 runner
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ltt.gkd.data.app.WhitelistStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * WhitelistStore 真机 Instrumented Test。

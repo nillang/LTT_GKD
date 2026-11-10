@@ -1,10 +1,10 @@
-package com.ltt.gkd.util // 包声明：本文件属于工具包 com.ltt.gkd.util
+package com.ltt.gkd.util
 
-import android.annotation.SuppressLint // 导入 SuppressLint，用于抑制 HardwareIds 警告
-import android.content.Context // 导入 Context，访问系统服务与 ContentResolver
-import android.provider.Settings // 导入 Settings，读取 Settings.Secure.ANDROID_ID
-import com.ltt.gkd.data.prefs.SettingsStore // 导入 SettingsStore，持久化存储
-import kotlinx.coroutines.flow.first // 导入 first，从 Flow 取首值
+import android.annotation.SuppressLint
+import android.content.Context
+import android.provider.Settings
+import com.ltt.gkd.data.prefs.SettingsStore
+import kotlinx.coroutines.flow.first
 
 /**
  * 设备 ID 提供器：用于上传规则时标识作者。

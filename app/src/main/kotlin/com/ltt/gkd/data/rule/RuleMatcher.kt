@@ -1,9 +1,9 @@
-package com.ltt.gkd.data.rule  // 声明包名，规则匹配器所在的包
+package com.ltt.gkd.data.rule
 
-import android.view.accessibility.AccessibilityNodeInfo  // 导入无障碍节点信息类，代表控件树节点
-import com.ltt.gkd.util.NodeUtils  // 导入节点工具类，提供节点遍历能力
-import com.ltt.gkd.util.PatternUtils  // 导入正则工具类，提供 Pattern 编译能力
-import java.util.regex.Pattern  // 导入 Pattern，正则匹配用
+import android.view.accessibility.AccessibilityNodeInfo
+import com.ltt.gkd.util.NodeUtils
+import com.ltt.gkd.util.PatternUtils
+import java.util.regex.Pattern
 
 /**
  * 在控件树中匹配规则。
@@ -84,9 +84,9 @@ class RuleMatcher {  // 规则匹配器类，在控件树中定位广告按钮
         // 非正则快路径：text 用系统 findAccessibilityNodeInfosByText 精准粗筛（避免 DFS 全树遍历），
         // 再经 textMatches 护栏精筛（保留长度上限/单字符精确等防误点逻辑），收集全部命中而非取首个
         val quick = ArrayList<AccessibilityNodeInfo>(maxResults)  // 快路径命中收集列表
-        for (kw in target.text) {  // 遍历每个关键词
-            val k = kw.trim()  // 去空白
-            if (k.isEmpty()) continue  // 空关键词跳过
+        // 去重后逐关键词调用：系统 API 没有批量多关键词接口，至少避免同一关键词重复 IPC
+        val keywords = target.text.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        for (k in keywords) {
             val nodes = root.findAccessibilityNodeInfosByText(k) ?: continue  // 系统 API 快速定位 text 含关键词的节点
             for (node in nodes) {  // 遍历候选节点
                 if (quick.size >= maxResults) return quick  // 已收集满，直接返回（剩余不处理，与旧版提前返回一致）

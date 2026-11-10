@@ -1,9 +1,9 @@
-package com.ltt.gkd.ui.theme // 声明包名
+package com.ltt.gkd.ui.theme
 
-import androidx.compose.material3.Typography // 导入 Material3 字体排版
-import androidx.compose.ui.text.TextStyle // 导入文本样式
-import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
-import androidx.compose.ui.unit.sp // 导入 sp 单位
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /**
  * LTT_GKD 字体排版。

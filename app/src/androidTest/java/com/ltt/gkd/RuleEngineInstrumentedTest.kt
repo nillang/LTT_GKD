@@ -1,25 +1,25 @@
-package com.ltt.gkd  // 测试包名与被测应用一致
+package com.ltt.gkd
 
-import androidx.test.ext.junit.runners.AndroidJUnit4  // AndroidJUnit4 测试 runner
-import androidx.test.platform.app.InstrumentationRegistry  // InstrumentationRegistry，取目标上下文
-import com.ltt.gkd.data.rule.Rule  // Rule 数据类，构造测试规则
-import com.ltt.gkd.data.rule.RuleEngine  // 被测的规则引擎
-import kotlinx.coroutines.CoroutineScope  // 协程作用域
-import kotlinx.coroutines.Dispatchers  // 调度器，Dispatchers.Main
-import kotlinx.coroutines.SupervisorJob  // SupervisorJob，子协程异常不传染
-import kotlinx.coroutines.cancel  // CoroutineScope.cancel 扩展函数，取消作用域
-import kotlinx.coroutines.flow.MutableStateFlow  // 可变 StateFlow，注入规则源
-import kotlinx.coroutines.launch  // launch 扩展函数，启动子协程
-import kotlinx.coroutines.runBlocking  // runBlocking 驱动 suspend 函数
-import kotlinx.coroutines.test.UnconfinedTestDispatcher  // 不受限测试调度器，协程同步执行
-import kotlinx.coroutines.test.resetMain  // 重置 Main 调度器
-import kotlinx.coroutines.test.setMain  // 设置 Main 调度器
-import org.junit.After  // @After 注解，测试后置清理
-import org.junit.Assert.assertEquals  // assertEquals 断言
-import org.junit.Assert.assertTrue  // assertTrue 断言
-import org.junit.Before  // @Before 注解，测试前置初始化
-import org.junit.Test  // @Test 注解，标记测试方法
-import org.junit.runner.RunWith  // @RunWith 注解，指定 runner
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ltt.gkd.data.rule.Rule
+import com.ltt.gkd.data.rule.RuleEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * RuleEngine 真机 Instrumented Test。

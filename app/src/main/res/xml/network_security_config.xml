@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  B5：全应用禁止明文 HTTP。
+  订阅/Gist/更新检查只允许 HTTPS；旧 http 订阅源保留配置但同步时直接失败并提示，
+  不会静默降级为明文拉取。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

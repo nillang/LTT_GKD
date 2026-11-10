@@ -1,10 +1,10 @@
-package com.ltt.gkd.data.subscription  // 声明包名，与被测类一致
+package com.ltt.gkd.data.subscription
 
-import org.junit.Assert.assertEquals  // 导入断言：相等
-import org.junit.Assert.assertFalse  // 导入断言：假
-import org.junit.Assert.assertNull  // 导入断言：空
-import org.junit.Assert.assertTrue  // 导入断言：真
-import org.junit.Test  // 导入 JUnit 测试注解
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
  * [SubscriptionUrls] 单元测试：覆盖 Gist ID 抽取、类型识别与链接合法性校验。
@@ -48,6 +48,15 @@ class SubscriptionUrlsTest {  // 订阅链接识别测试类
         assertFalse(SubscriptionUrls.isValid("   "))  // 空白非法
         assertFalse(SubscriptionUrls.isValid("ftp://example.com/a.json"))  // 非 http(s) 且非 Gist ID
         assertFalse(SubscriptionUrls.isValid("example.com/a.json"))  // 缺少协议头
+        assertFalse(SubscriptionUrls.isValid("http://example.com/a.json"))  // B5：明文 HTTP 不再接受
+    }
+
+    @Test  // 测试注解
+    fun `只承认安全传输`() {  // B5：HTTPS-only 判定
+        assertTrue(SubscriptionUrls.isSecure("https://example.com/a.json"))  // HTTPS 直链安全
+        assertTrue(SubscriptionUrls.isSecure(id32))  // Gist ID 走固定 HTTPS API
+        assertFalse(SubscriptionUrls.isSecure("http://example.com/a.json"))  // 明文直链不安全
+        assertFalse(SubscriptionUrls.isSecure(""))  // 空串不安全
     }
 
     @Test  // 测试注解

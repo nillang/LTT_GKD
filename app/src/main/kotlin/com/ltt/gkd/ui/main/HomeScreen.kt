@@ -1,45 +1,50 @@
-package com.ltt.gkd.ui.main // 声明包名
+﻿package com.ltt.gkd.ui.main
 
-import androidx.compose.animation.core.RepeatMode // 导入动画重复模式
-import androidx.compose.animation.core.animateFloat // 导入浮点数动画
-import androidx.compose.animation.core.infiniteRepeatable // 导入无限重复动画规格
-import androidx.compose.animation.core.rememberInfiniteTransition // 导入无限过渡动画
-import androidx.compose.animation.core.tween // 导入补间动画规格
-import androidx.compose.foundation.background // 导入背景修饰符
-import androidx.compose.foundation.border // 导入边框修饰符
-import androidx.compose.foundation.clickable // 导入点击修饰符
-import androidx.compose.foundation.layout.Arrangement // 导入排列方向
-import androidx.compose.foundation.layout.Box // 导入 Box 容器
-import androidx.compose.foundation.layout.Column // 导入 Column 纵向容器
-import androidx.compose.foundation.layout.Row // 导入 Row 横向容器
-import androidx.compose.foundation.layout.Spacer // 导入 Spacer 占位
-import androidx.compose.foundation.layout.fillMaxSize // 导入填满尺寸修饰符
-import androidx.compose.foundation.layout.fillMaxWidth // 导入填满宽度修饰符
-import androidx.compose.foundation.layout.height // 导入高度修饰符
-import androidx.compose.foundation.layout.padding // 导入内边距修饰符
-import androidx.compose.foundation.layout.size // 导入尺寸修饰符
-import androidx.compose.foundation.shape.CircleShape // 导入圆形 Shape
-import androidx.compose.foundation.shape.RoundedCornerShape // 导入圆角 Shape
-import androidx.compose.material.icons.Icons // 导入图标集合
-import androidx.compose.material.icons.filled.PowerSettingsNew // 导入电源图标
-import androidx.compose.material.icons.filled.Refresh // 导入刷新图标
-import androidx.compose.material.icons.filled.Visibility // 导入可见图标
-import androidx.compose.material3.Icon // 导入 Icon 组件
-import androidx.compose.material3.CenterAlignedTopAppBar // 导入居中顶部栏
-import androidx.compose.material3.ExperimentalMaterial3Api // 导入 Material3 实验 API 注解
-import androidx.compose.material3.MaterialTheme // 导入 MaterialTheme
-import androidx.compose.material3.Surface // 导入 Surface 容器
-import androidx.compose.material3.Text // 导入 Text 组件
-import androidx.compose.material3.TopAppBarDefaults // 导入顶部栏默认值
-import androidx.compose.runtime.Composable // 导入 Composable 注解
-import androidx.compose.runtime.getValue // 导入 getValue 委托
-import androidx.compose.ui.Alignment // 导入对齐方式
-import androidx.compose.ui.Modifier // 导入 Modifier
-import androidx.compose.ui.draw.scale // 导入缩放修饰符
-import androidx.compose.ui.graphics.Color // 导入颜色
-import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
-import androidx.compose.ui.unit.dp // 导入 dp 单位
-import androidx.compose.ui.unit.sp // 导入 sp 单位
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import android.widget.Toast
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ltt.gkd.util.formatNumber
 
 /**
  * 首页（UI v5）：居中超大电源按钮 + 底部"累计跳过 + 累计拦截"双统计（§10.4 任务⑥双支柱）。
@@ -73,8 +78,8 @@ fun HomeScreen( // 首页主组件
             title = { // 标题内容
                 Text( // 应用名
                     "小狐", // 标题文字
-                    fontSize = 18.sp, // 字号
-                    fontWeight = FontWeight.Bold, // 加粗
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary // 主色
                 )
             },
@@ -83,49 +88,89 @@ fun HomeScreen( // 首页主组件
             )
         )
 
-        // ---- 居中：电源按钮 + 状态文字 ----
+        // ---- 居中：电源按钮 + 状态文字 + 明确的系统设置入口 ----
+        val context = LocalContext.current // 用于点击后提示"会打开系统设置"
+        val openSystemSettings = { // 圆形按钮与文字按钮共用同一行为，避免两处表现不一致
+            Toast.makeText( // 先说明将要发生什么，避免用户以为点的是应用内开关
+                context, // 当前上下文
+                if (serviceOn) "正在打开系统设置：请在小狐无障碍服务里手动关闭" // 服务运行中
+                else "正在打开系统设置：请在小狐无障碍服务里手动开启", // 服务未开启
+                Toast.LENGTH_LONG // 长提示，留足阅读时间
+            ).show()
+            onToggleService() // 跳转系统无障碍设置页
+        }
         Column( // 居中纵向容器
             modifier = Modifier.align(Alignment.Center), // 居中对齐到父 Box
             horizontalAlignment = Alignment.CenterHorizontally, // 子项水平居中
             verticalArrangement = Arrangement.spacedBy(14.dp) // 子项垂直间距
         ) {
-            ServiceCircle(serviceOn = serviceOn, onClick = onToggleService) // 电源按钮组件
-            Text( // 状态主标题
-                if (serviceOn) "点击关闭" else "点击开启", // 服务状态文案
-                fontSize = 22.sp, // 字号
-                fontWeight = FontWeight.Bold, // 加粗
-                color = MaterialTheme.colorScheme.onSurface // 文字色
-            )
-            Text( // 状态副标题
-                if (serviceOn) "服务已开启，自动跳过广告中" else "点击开启无障碍服务\n开启后自动跳过广告", // 副标题文案
-                fontSize = 12.sp, // 小号字
-                color = MaterialTheme.colorScheme.onSurfaceVariant, // 次要文字色
-                lineHeight = 18.sp // 行高
-            )
+            ServiceCircle(serviceOn = serviceOn, onClick = openSystemSettings) // 电源按钮组件
+            Column( // 状态说明：纯文本，不再作为隐式点击入口
+                modifier = Modifier.padding(horizontal = 24.dp), // 左右留白，避免文字贴边
+                horizontalAlignment = Alignment.CenterHorizontally, // 居中
+                verticalArrangement = Arrangement.spacedBy(4.dp) // 行间距
+            ) {
+                Text( // 状态主标题
+                    if (serviceOn) "服务运行中" else "服务未开启", // 只描述状态，不再是"点击关闭"这类开关式文案
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (serviceOn) MaterialTheme.colorScheme.primary // 运行中用主色
+                    else MaterialTheme.colorScheme.onSurface // 未开启用正文色
+                )
+                Text( // 状态副标题
+                    if (serviceOn) "自动跳过广告中" // 运行中
+                    else "开启后可自动跳过广告", // 未开启
+                    fontSize = 12.sp, // 小号字
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, // 次要文字色
+                    lineHeight = 18.sp // 行高
+                )
+            }
+            Button( // 明确的动作按钮：去系统设置开启/关闭
+                onClick = openSystemSettings, // 与圆形电源按钮完全一致
+                modifier = Modifier.padding(top = 2.dp) // 与状态文字拉开一点距离
+            ) {
+                Row( // 图标 + 文案
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp) // 图标与文字间距
+                ) {
+                    Icon( // 设置图标，让按钮看起来就是"去设置"
+                        Icons.Filled.Settings, // 图标
+                        contentDescription = null, // 装饰性图标
+                        modifier = Modifier.size(16.dp) // 图标尺寸
+                    )
+                    Text( // 按钮文案
+                        if (serviceOn) "去系统设置关闭" else "去系统设置开启", // 按服务状态切换动作描述
+                        fontSize = 13.sp
+                    )
+                }
+            }
         }
 
         // ---- 底部：累计跳过 + 查看/重置 ----
         Column( // 底部纵向容器
             modifier = Modifier // 修饰符链
                 .align(Alignment.BottomCenter) // 对齐到底部中心
-                .fillMaxWidth() // 占满宽度
+                .fillMaxWidth()
                 .padding(bottom = 24.dp), // 底部留白
             horizontalAlignment = Alignment.CenterHorizontally, // 子项水平居中
             verticalArrangement = Arrangement.spacedBy(10.dp) // 垂直间距
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) { // 双支柱统计并列（§10.4 任务⑥）
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { // 左：累计跳过（广告跳过支柱）
+                Column( // 左：累计跳过（广告跳过支柱）
+                    horizontalAlignment = Alignment.CenterHorizontally, // 居中
+                    modifier = Modifier.clickable { onViewHistory() } // 与右侧"累计拦截"一致：点击查看明细
+                ) { // 左：累计跳过（广告跳过支柱）
                     Text( // 累计大数字
                         text = formatNumber(totalSkip), // 千分位格式化
                         fontSize = 28.sp, // 大号字
-                        fontWeight = FontWeight.Bold, // 加粗
+                        fontWeight = FontWeight.Bold,
                         color = if (serviceOn) MaterialTheme.colorScheme.primary // 服务开启用主色
                         else MaterialTheme.colorScheme.outline // 否则用描边色
                     )
                     Text( // 累计跳过标签
-                        "累计跳过", // 文案
+                        "累计跳过 ›", // 文案（箭头与右侧一致，明确可点击）
                         fontSize = 11.sp, // 小号字
-                        color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Column( // 右：累计拦截（通知管理支柱，§10.3；§5.46 点击进入通知管理页）
@@ -135,29 +180,29 @@ fun HomeScreen( // 首页主组件
                     Text( // 累计拦截大数字
                         text = formatNumber(totalBlocked), // 千分位格式化
                         fontSize = 28.sp, // 大号字
-                        fontWeight = FontWeight.Bold, // 加粗
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.tertiary // 第三色区分支柱（v5 深青绿系）
                     )
                     Text( // 累计拦截标签
                         "累计拦截 ›", // 文案（箭头示意可点击）
                         fontSize = 11.sp, // 小号字
-                        color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             Spacer(Modifier.height(2.dp)) // 留一点间距
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { // 按钮横向容器
                 MiniPillButton( // 查看按钮
-                    text = "查看", // 文案
+                    text = "查看",
                     icon = Icons.Filled.Visibility, // 图标
-                    enabled = serviceOn, // 服务开启时可用
+                    enabled = true, // 历史记录与服务开关无关，始终可查看
                     filled = true, // 填充样式
                     onClick = onViewHistory // 点击进入历史
                 )
                 MiniPillButton( // 重置按钮
-                    text = "重置", // 文案
+                    text = "重置",
                     icon = Icons.Filled.Refresh, // 图标
-                    enabled = serviceOn, // 服务开启时可用
+                    enabled = true, // 计数可随时清零，不再因服务关闭而禁用
                     filled = false, // 描边样式
                     onClick = onResetTotal // 点击重置
                 )
@@ -220,8 +265,8 @@ private fun ServiceCircle(serviceOn: Boolean, onClick: () -> Unit) { // 电源�
                         modifier = Modifier.size(38.dp) // 图标大小
                     )
                     Text( // 状态文字
-                        if (serviceOn) "运行中" else "已关闭", // 文案
-                        fontSize = 11.sp, // 字号
+                        if (serviceOn) "运行中" else "已关闭",
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold, // 半粗体
                         color = if (serviceOn) Color.White else colorScheme.outline, // 颜色随状态
                         modifier = Modifier.padding(top = 4.dp) // 顶部间距
@@ -267,12 +312,12 @@ private fun MiniPillButton( // 胶囊按钮
                 if (!filled) Modifier.border( // 仅描边样式才加边框
                     1.5.dp, // 边框粗细
                     if (enabled) scheme.outline else scheme.outlineVariant, // 启用色与禁用色
-                    RoundedCornerShape(16.dp) // 圆角
+                    RoundedCornerShape(16.dp)
                 ) else Modifier // 填充样式不附加
             )
-            .padding(horizontal = 14.dp, vertical = 6.dp), // 内边距
-        verticalAlignment = Alignment.CenterVertically, // 垂直居中
-        horizontalArrangement = Arrangement.spacedBy(4.dp) // 水平间距
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon( // 图标
             icon, contentDescription = null, // 无障碍描述留空
@@ -282,8 +327,8 @@ private fun MiniPillButton( // 胶囊按钮
             } else scheme.outlineVariant // 禁用色
         )
         Text( // 文本
-            text, // 文案
-            fontSize = 12.sp, // 字号
+            text,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium, // 中粗体
             color = if (enabled) { // 启用色
                 if (filled) scheme.onPrimaryContainer else scheme.outline // 填充色与描边色
@@ -292,14 +337,3 @@ private fun MiniPillButton( // 胶囊按钮
     }
 }
 
-/**
- * 数字千分位格式化：1247 -> "1,247"。
- *
- * 实现思路：反转字符串后按 3 字符分块，再用逗号拼接，最后反转回来，
- * 避免长度非 3 的倍数时前置出现多余逗号的问题。
- *
- * @param n 待格式化的非负整数。
- * @return 带千分位逗号的字符串。
- */
-private fun formatNumber(n: Int): String = // 千分位格式化函数
-    n.toString().reversed().chunked(3).joinToString(",").reversed() // 反转→分块→逗号拼接→再反转

@@ -1,18 +1,18 @@
-package com.ltt.gkd.notification.data  // 声明包名，通知管理数据层所在的包
+package com.ltt.gkd.notification.data
 
-import com.squareup.moshi.JsonClass  // 导入 Moshi JsonClass 注解，自动生成 JSON 适配器
+import com.squareup.moshi.JsonClass
 
 /**
  * 拦截模式（§10.5 N2-a）：一组预置规则的命名集合 + 模式级策略。
  *
  * 模式体系设计要点：
  * - 模式 = 规则集选择器：引擎纯函数不动，服务层按当前模式 ID 取预置规则喂给引擎；
- * - [actionOverride] 模式级动作覆盖：观察模式的核心实现——同一套智能模式词库，
- *   但所有规则动作被覆盖为 LOG_ONLY（仅记录不动通知），用户先"观察会拦什么"再决定升级；
+ * - [actionOverride] 模式级动作覆盖（预留字段）：§5.46 观察模式移除后，现行三模式均无覆盖，
+ *   保留该字段供将来词库/自定义模式做"整模式动作覆盖"（如未来的观察类模式）；
  * - [warnings] 严格模式警示文案：切换 UI 显示确认（唯一需要确认的切换）；
  * - 用户自定义规则永远叠加在任意模式之上（组装逻辑见 NotificationModeStore）。
  *
- * @param id 模式唯一 ID（observe / smart / standard / strict）
+ * @param id 模式唯一 ID（smart / standard / strict）
  * @param name 模式显示名
  * @param description 模式说明（一句话定位，UI 展示）
  * @param actionOverride 模式级动作覆盖（NotificationActionType.name；null = 不覆盖，规则动作原样生效）
@@ -45,7 +45,7 @@ data class NotificationModeLibrary(  // 模式库根结构数据类
     val modes: List<NotificationMode> = emptyList()  // 模式列表
 ) {
     companion object {  // 静态常量
-        /** 默认起步模式：观察模式（新用户强制从这里开始，先观察后拦截，§10.5 决策 1）。 */
-        const val DEFAULT_MODE_ID = "smart"  // 默认模式 ID 常量（§5.46：观察模式移除后默认智能）
+        /** 默认起步模式：智能模式（§5.46 观察模式移除后默认智能）。 */
+        const val DEFAULT_MODE_ID = "smart"  // 默认模式 ID 常量
     }
 }

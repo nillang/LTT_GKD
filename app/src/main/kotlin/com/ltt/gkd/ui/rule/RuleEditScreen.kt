@@ -1,68 +1,68 @@
-package com.ltt.gkd.ui.rule // 声明包名
+﻿package com.ltt.gkd.ui.rule
 
-import android.app.Activity // 导入 Activity 基类
-import androidx.compose.foundation.layout.Arrangement // 导入排列方向
-import androidx.compose.foundation.layout.Box // 导入 Box 容器
-import androidx.compose.foundation.layout.Column // 导入纵向容器
-import androidx.compose.foundation.layout.ExperimentalLayoutApi // 导入实验性布局 API
-import androidx.compose.foundation.layout.FlowRow // 导入流式行
-import androidx.compose.foundation.layout.Row // 导入横向容器
-import androidx.compose.foundation.layout.Spacer // 导入占位
-import androidx.compose.foundation.layout.fillMaxSize // 导入填满尺寸
-import androidx.compose.foundation.layout.fillMaxWidth // 导入填满宽度
-import androidx.compose.foundation.layout.height // 导入高度
-import androidx.compose.foundation.layout.padding // 导入内边距
-import androidx.compose.foundation.layout.size // 导入尺寸
-import androidx.compose.foundation.rememberScrollState // 导入可记忆滚动状态
-import androidx.compose.foundation.shape.CircleShape // 导入圆形
-import androidx.compose.foundation.text.KeyboardOptions // 导入键盘选项
-import androidx.compose.foundation.verticalScroll // 导入纵向滚动修饰符
-import androidx.compose.animation.AnimatedVisibility // 导入动画可见性
-import androidx.compose.material.icons.Icons // 导入图标集合
-import androidx.compose.material.icons.automirrored.filled.ArrowBack // 导入返回箭头
-import androidx.compose.material.icons.filled.Check // 导入对勾图标
-import androidx.compose.material.icons.filled.CloudUpload // 导入云上传图标
-import androidx.compose.material.icons.filled.ExpandLess // 导入收起图标
-import androidx.compose.material.icons.filled.ExpandMore // 导入展开图标
-import androidx.compose.material3.Button // 导入按钮
-import androidx.compose.material3.Card // 导入卡片
-import androidx.compose.material3.CardDefaults // 导入卡片默认值
-import androidx.compose.material3.ExperimentalMaterial3Api // 导入实验性 Material3 API
-import androidx.compose.material3.FilterChip // 导入筛选 Chip
-import androidx.compose.material3.FilterChipDefaults // 导入 Chip 默认值
-import androidx.compose.material3.HorizontalDivider // 导入水平分隔线
-import androidx.compose.material3.Icon // 导入图标组件
-import androidx.compose.material3.IconButton // 导入图标按钮
-import androidx.compose.material3.MaterialTheme // 导入主题
-import androidx.compose.material3.OutlinedButton // 导入描边按钮
-import androidx.compose.material3.OutlinedTextField // 导入描边文本框
-import androidx.compose.material3.Scaffold // 导入骨架
-import androidx.compose.material3.Surface // 导入 Surface
-import androidx.compose.material3.Switch // 导入开关
-import androidx.compose.material3.Text // 导入文本
-import androidx.compose.material3.TopAppBar // 导入顶部栏
-import androidx.compose.runtime.Composable // 导入 Composable 注解
-import androidx.compose.runtime.getValue // 导入 getValue
-import androidx.compose.runtime.mutableStateOf // 导入可变状态
-import androidx.compose.runtime.remember // 导入 remember
-import androidx.compose.runtime.saveable.rememberSaveable // 导入可保存状态
-import androidx.compose.runtime.setValue // 导入 setValue
-import androidx.compose.ui.Alignment // 导入对齐
-import androidx.compose.ui.Modifier // 导入修饰符
-import androidx.compose.ui.platform.LocalContext // 导入本地上下文
-import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
-import androidx.compose.ui.text.input.ImeAction // 导入软键盘动作
-import androidx.compose.ui.text.input.KeyboardType // 导入键盘类型
-import androidx.compose.ui.unit.dp // 导入 dp
-import androidx.compose.ui.unit.sp // 导入 sp
-import com.ltt.gkd.data.rule.ALL_TEMPLATES // 导入全部模板
-import com.ltt.gkd.data.rule.ActionType // 导入动作类型枚举
-import com.ltt.gkd.data.rule.MatchAction // 导入匹配动作
-import com.ltt.gkd.data.rule.MatchTarget // 导入匹配目标
-import com.ltt.gkd.data.rule.MatchType // 导入匹配类型枚举
-import com.ltt.gkd.data.rule.Rule // 导入规则数据类
-import com.ltt.gkd.data.rule.RuleTemplate // 导入规则模板枚举
-import com.ltt.gkd.data.rule.toRule // 导入模板转规则扩展
+import android.app.Activity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ltt.gkd.data.rule.ALL_TEMPLATES
+import com.ltt.gkd.data.rule.ActionType
+import com.ltt.gkd.data.rule.MatchAction
+import com.ltt.gkd.data.rule.MatchTarget
+import com.ltt.gkd.data.rule.MatchType
+import com.ltt.gkd.data.rule.Rule
+import com.ltt.gkd.data.rule.RuleTemplate
+import com.ltt.gkd.data.rule.toRule
 
 /**
  * 规则编辑界面（v5 步骤式）。
@@ -175,8 +175,8 @@ fun RuleEditScreen( // 规则编辑主组件
         bottomBar = { // 底部保存栏
             Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) { // 带阴影的底部条
                 Row( // 按钮横向容器
-                    Modifier.fillMaxWidth().padding(12.dp), // 内边距
-                    horizontalArrangement = Arrangement.spacedBy(8.dp) // 间距
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button( // 保存按钮
                         onClick = { // 点击保存
@@ -193,7 +193,7 @@ fun RuleEditScreen( // 规则编辑主组件
                         enabled = id.isNotBlank() && name.isNotBlank() // ID 与名称非空才可点
                     ) {
                         Icon(Icons.Filled.Check, contentDescription = null) // 对勾图标
-                        Spacer(Modifier.size(6.dp)) // 间距
+                        Spacer(Modifier.size(6.dp))
                         Text("保存本地") // 按钮文案
                     }
                     if (onUpload != null) { // 有上传回调才显示
@@ -212,7 +212,7 @@ fun RuleEditScreen( // 规则编辑主组件
                             enabled = id.isNotBlank() && name.isNotBlank() // ID 与名称非空才可点
                         ) {
                             Icon(Icons.Filled.CloudUpload, contentDescription = null) // 云上传图标
-                            Spacer(Modifier.size(6.dp)) // 间距
+                            Spacer(Modifier.size(6.dp))
                             Text("上传共享") // 按钮文案
                         }
                     }
@@ -225,8 +225,8 @@ fun RuleEditScreen( // 规则编辑主组件
                 .padding(inner) // 顶部栏内边距
                 .fillMaxSize() // 填满
                 .verticalScroll(rememberScrollState()) // 可滚动
-                .padding(horizontal = 16.dp, vertical = 12.dp), // 内边距
-            verticalArrangement = Arrangement.spacedBy(12.dp) // 间距
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             var stepNo = 0 // 步骤编号计数
 
@@ -247,11 +247,11 @@ fun RuleEditScreen( // 规则编辑主组件
                     onValueChange = { name = it }, // 更新
                     label = { Text("规则名称") }, // 标签
                     placeholder = { Text("如 微信开屏") }, // 占位
-                    modifier = Modifier.fillMaxWidth(), // 占满宽度
+                    modifier = Modifier.fillMaxWidth(),
                     singleLine = true, // 单行
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next) // 下一步键
                 )
-                Spacer(Modifier.height(10.dp)) // 间距
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField( // 包名输入框
                     value = packageName, // 当前值
                     onValueChange = { packageName = it }, // 更新
@@ -261,7 +261,7 @@ fun RuleEditScreen( // 规则编辑主组件
                     singleLine = true, // 单行
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next) // 下一步
                 )
-                Spacer(Modifier.height(10.dp)) // 间距
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField( // Activity 输入框
                     value = activity, // 当前值
                     onValueChange = { activity = it }, // 更新
@@ -271,10 +271,10 @@ fun RuleEditScreen( // 规则编辑主组件
                     singleLine = true, // 单行
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next) // 下一步
                 )
-                Spacer(Modifier.height(4.dp)) // 间距
+                Spacer(Modifier.height(4.dp))
                 ToggleRow( // 启用开关行
                     title = "启用此规则", // 主标题
-                    summary = "禁用后不会参与匹配", // 副标题
+                    summary = "禁用后不会参与匹配",
                     checked = enabled, // 当前状态
                     onChange = { enabled = it } // 切换
                 )
@@ -290,7 +290,7 @@ fun RuleEditScreen( // 规则编辑主组件
                     modifier = Modifier.fillMaxWidth(), // 占满
                     minLines = 2 // 至少 2 行
                 )
-                Spacer(Modifier.height(12.dp)) // 间距
+                Spacer(Modifier.height(12.dp))
                 FieldLabel("处理方式") // 字段标签
                 ChipRow { // 动作 Chip 行
                     ActionType.values().forEach { at -> // 遍历所有动作类型
@@ -301,10 +301,10 @@ fun RuleEditScreen( // 规则编辑主组件
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp)) // 间距
+                Spacer(Modifier.height(8.dp))
                 ToggleRow( // 忽略大小写开关
                     title = "忽略大小写", // 主标题
-                    summary = "推荐保持开启", // 副标题
+                    summary = "推荐保持开启",
                     checked = caseInsensitive, // 当前状态
                     onChange = { caseInsensitive = it } // 切换
                 )
@@ -319,13 +319,13 @@ fun RuleEditScreen( // 规则编辑主组件
                 onClick = { advancedExpanded = !advancedExpanded } // 点击切换展开
             ) {
                 Row( // 标题行
-                    Modifier.fillMaxWidth().padding(16.dp), // 内边距
-                    verticalAlignment = Alignment.CenterVertically // 垂直居中
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text( // 标题
-                        "高级选项", // 文案
+                    Text(
+                        "高级选项",
                         fontWeight = FontWeight.SemiBold, // 半粗体
-                        fontSize = 15.sp, // 字号
+                        fontSize = 15.sp,
                         modifier = Modifier.weight(1f) // 占满剩余
                     )
                     Icon( // 展开/收起图标
@@ -337,8 +337,8 @@ fun RuleEditScreen( // 规则编辑主组件
                 AnimatedVisibility(visible = advancedExpanded) { // 展开时可见
                     HorizontalDivider() // 分隔线
                     Column( // 高级选项内容列
-                        Modifier.padding(16.dp), // 内边距
-                        verticalArrangement = Arrangement.spacedBy(10.dp) // 间距
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedTextField( // 规则 ID 输入框
                             value = id, // 当前值
@@ -368,7 +368,7 @@ fun RuleEditScreen( // 规则编辑主组件
                         )
                         ToggleRow( // 正则开关
                             title = "正则模式", // 主标题
-                            summary = "开启后匹配文字按正则解析", // 副标题
+                            summary = "开启后匹配文字按正则解析",
                             checked = regex, // 当前状态
                             onChange = { regex = it } // 切换
                         )
@@ -379,7 +379,7 @@ fun RuleEditScreen( // 规则编辑主组件
                                     priority = v.filter { it.isDigit() }
                                 },
                                 label = { Text("优先级") }, // 标签
-                                modifier = Modifier.weight(1f), // 等分
+                                modifier = Modifier.weight(1f),
                                 singleLine = true, // 单行
                                 keyboardOptions = KeyboardOptions( // 数字键盘
                                     keyboardType = KeyboardType.Number
@@ -391,7 +391,7 @@ fun RuleEditScreen( // 规则编辑主组件
                                     throttleMs = v.filter { it.isDigit() }
                                 },
                                 label = { Text("节流 (ms)") }, // 标签
-                                modifier = Modifier.weight(1f), // 等分
+                                modifier = Modifier.weight(1f),
                                 singleLine = true, // 单行
                                 keyboardOptions = KeyboardOptions( // 数字键盘
                                     keyboardType = KeyboardType.Number
@@ -421,7 +421,7 @@ fun RuleEditScreen( // 规则编辑主组件
 @Composable // 标记为 Composable
 private fun StepCard( // 步骤卡片组件
     number: Int, // 编号
-    title: String, // 标题
+    title: String,
     content: @Composable () -> Unit // 内容
 ) {
     Card( // 卡片容器
@@ -441,19 +441,19 @@ private fun StepCard( // 步骤卡片组件
                         Text( // 编号文字
                             number.toString(), // 编号转字符串
                             color = MaterialTheme.colorScheme.onPrimary, // 主色上的文字色
-                            fontWeight = FontWeight.Bold, // 加粗
-                            fontSize = 14.sp // 字号
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
                         )
                     }
                 }
-                Spacer(Modifier.size(10.dp)) // 间距
+                Spacer(Modifier.size(10.dp))
                 Text( // 步骤标题
-                    title, // 文案
-                    fontSize = 16.sp, // 字号
+                    title,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold // 半粗体
                 )
             }
-            Spacer(Modifier.height(14.dp)) // 间距
+            Spacer(Modifier.height(14.dp))
             content() // 渲染内容
         }
     }
@@ -472,7 +472,7 @@ private fun TemplateChips( // 模板 Chip 组
                 FilterChip( // 筛选 Chip
                     selected = selected == meta.template, // 是否选中
                     onClick = { onPick(meta.template) }, // 点击触发
-                    label = { Text(meta.title) }, // 文案
+                    label = { Text(meta.title) },
                     colors = FilterChipDefaults.filterChipColors() // 默认颜色
                 )
             }
@@ -483,7 +483,7 @@ private fun TemplateChips( // 模板 Chip 组
                 meta.description + "  推荐 优先级=${meta.recommendedPriority}，" + // 描述与推荐参数
                     "节流=${meta.recommendedThrottleMs}ms", // 推荐节流
                 fontSize = 11.sp, // 小号字
-                color = MaterialTheme.colorScheme.outline // 描边色
+                color = MaterialTheme.colorScheme.outline
             )
         }
     }
@@ -492,10 +492,10 @@ private fun TemplateChips( // 模板 Chip 组
 @Composable // 标记为 Composable
 private fun FieldLabel(text: String) { // 字段标签
     Text( // 文本
-        text, // 文案
-        fontSize = 13.sp, // 字号
+        text,
+        fontSize = 13.sp,
         fontWeight = FontWeight.Medium, // 中粗体
-        color = MaterialTheme.colorScheme.outline, // 描边色
+        color = MaterialTheme.colorScheme.outline,
         modifier = Modifier.padding(bottom = 2.dp) // 底部间距
     )
 }
@@ -511,17 +511,17 @@ private fun ChipRow(content: @Composable () -> Unit) { // Chip 行容器
 @Composable // 标记为 Composable
 private fun ToggleRow( // 开关行
     title: String, // 主标题
-    summary: String, // 副标题
+    summary: String,
     checked: Boolean, // 当前状态
     onChange: (Boolean) -> Unit // 切换回调
 ) {
     Row( // 横向布局
         Modifier.fillMaxWidth(), // 占满
-        verticalAlignment = Alignment.CenterVertically // 垂直居中
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) { // 左侧文本列
             Text(title, fontSize = 15.sp) // 主标题
-            Text(summary, fontSize = 12.sp, color = MaterialTheme.colorScheme.outline) // 副标题
+            Text(summary, fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
         }
         Switch(checked = checked, onCheckedChange = onChange) // 开关
     }

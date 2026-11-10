@@ -1,33 +1,36 @@
-package com.ltt.gkd.accessibility // 包声明：本文件属于无障碍处理包 com.ltt.gkd.accessibility
+package com.ltt.gkd.accessibility
 
-import android.accessibilityservice.AccessibilityService // 导入 AccessibilityService，作为 service 字段类型
-import android.view.accessibility.AccessibilityNodeInfo // 导入 AccessibilityNodeInfo，无障碍节点
-import com.ltt.gkd.action.ActionExecutor // 导入 ActionExecutor，动作执行器
-import com.ltt.gkd.data.app.WhitelistStore // 导入 WhitelistStore，白名单存储
-import com.ltt.gkd.data.history.SkipHistoryStore // 导入 SkipHistoryStore，跳过历史
-import com.ltt.gkd.data.launch.AppLaunchStore // 导入 AppLaunchStore，应用打开记录
-import com.ltt.gkd.data.prefs.SettingsStore // 导入 SettingsStore，设置存储
-import com.ltt.gkd.ocr.OcrAttempt // 导入 OcrAttempt，OCR 尝试结果密封类
-import com.ltt.gkd.ocr.OcrManager // 导入 OcrManager，OCR 管理器
-import com.ltt.gkd.data.rule.ActionType // 导入 ActionType，动作类型枚举
-import com.ltt.gkd.data.rule.MatchType // 导入 MatchType，匹配类型枚举（含 OCR）
-import com.ltt.gkd.data.rule.Rule // 导入 Rule，规则数据类
-import com.ltt.gkd.data.rule.RuleEngine // 导入 RuleEngine，规则引擎
-import com.ltt.gkd.data.rule.RuleMatcher // 导入 RuleMatcher，规则匹配器
-import com.ltt.gkd.data.rule.RuleRepository // 导入 RuleRepository，规则仓库
-import com.ltt.gkd.util.Logger // 导入 Logger，日志
-import com.ltt.gkd.util.NodeUtils // 导入 NodeUtils，节点工具
-import kotlinx.coroutines.CancellationException // 导入 CancellationException，复扫协程取消语义（§5.37）
-import kotlinx.coroutines.CoroutineScope // 导入 CoroutineScope，常驻收集设置 Flow 用
-import kotlinx.coroutines.delay // 导入 delay，窗口错位时的延迟重试
-import kotlinx.coroutines.flow.SharingStarted // 导入 SharingStarted，StateFlow 共享策略
-import kotlinx.coroutines.flow.StateFlow // 导入 StateFlow，设置快照类型
-import kotlinx.coroutines.flow.stateIn // 导入 stateIn，把 Flow 转常驻 StateFlow
-import kotlinx.coroutines.launch // 导入 launch，启动开屏复扫协程（§5.37）
-import kotlinx.coroutines.sync.Mutex // 导入 Mutex，事件串行化
-import kotlinx.coroutines.sync.withLock // 导入 withLock，加锁执行
-import java.util.concurrent.ConcurrentHashMap // 导入 ConcurrentHashMap，线程安全缓存
-import java.util.concurrent.atomic.AtomicBoolean // 导入 AtomicBoolean，开屏复扫防重入标记（§5.37）
+import android.accessibilityservice.AccessibilityService
+import android.view.accessibility.AccessibilityNodeInfo
+import com.ltt.gkd.action.ActionExecutor
+import com.ltt.gkd.data.app.WhitelistStore
+import com.ltt.gkd.data.history.SkipHistoryStore
+import com.ltt.gkd.data.launch.AppLaunchStore
+import com.ltt.gkd.data.launch.AdSignalDetector
+import com.ltt.gkd.data.prefs.SettingsStore
+import com.ltt.gkd.ocr.OcrAttempt
+import com.ltt.gkd.ocr.OcrManager
+import com.ltt.gkd.ocr.SplashGate
+import com.ltt.gkd.data.rule.ActionType
+import com.ltt.gkd.data.rule.MatchType
+import com.ltt.gkd.data.rule.Rule
+import com.ltt.gkd.data.rule.RuleEngine
+import com.ltt.gkd.data.rule.RuleMatcher
+import com.ltt.gkd.data.rule.RuleRepository
+import com.ltt.gkd.util.AppLabelResolver
+import com.ltt.gkd.util.Logger
+import com.ltt.gkd.util.NodeUtils
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 窗口事件处理器。
@@ -62,7 +65,14 @@ class WindowEventProcessor(
     private val skipNotiEnabledFlow: StateFlow<Boolean> = settings.skipNotificationEnabled // 跳过通知开关快照
         .stateIn(scope, SharingStarted.Eagerly, false) // 常驻收集，读内存零 I/O
 
-    private val lock = Mutex() // 串行化事件处理，避免并发触发误点
+    private val lock = Mutex() // 只保护共享状态读写（R-M5：匹配/OCR/delay/历史落盘一律在锁外）
+
+    /** 单一事件在飞标记：并发事件直接丢弃，保证"一次开屏最多点一次"（R-M5）。 */
+    private val attemptInFlight = AtomicBoolean(false)
+
+    /** 前台切换代数：动作/OCR 提交前校验，防止旧事件把结果写到新一次启动上。 */
+    @Volatile
+    private var launchGeneration = 0L
     @Volatile // 保证多线程可见性
     private var lastPkg: String? = null // 上次事件包名，用于检测应用切换
     @Volatile // 保证多线程可见性
@@ -161,37 +171,86 @@ class WindowEventProcessor(
      *        只信任窗口切换事件——Activity onResume 必产生之；contentChanged 高频且不代表回前台）
      */
     suspend fun handle(pkg: String?, cls: String?, fromWindowState: Boolean = false) { // 入口：处理事件
-        // 锁内：判断 + 控件树匹配，返回待 OCR 的候选（null 表示无需 OCR）
-        val ocrCandidates = lock.withLock { processEvent(pkg, cls, fromWindowState) } // 加锁处理（锁内只做轻量判断与节点匹配）
-        // §5.38：OCR（截图 + MLKit 识别，耗时可达 1-2 秒）移出事件锁执行，
-        // 避免识别期间阻塞其它应用事件排队（对齐 GKD 三线程隔离：查询/动作与事件分发解耦）。
-        // 锁外并发执行是安全的：matchAndClick 内部有 inFlight AtomicBoolean 去重 + 按包名节流。
-        if (ocrCandidates != null && pkg != null) { // 有 OCR 候选才锁外执行
-            val attempt = ocr.matchAndClick(ocrCandidates, pkg, currentLaunchCold) // 锁外执行 OCR（冷/热启动节流不同，§5.38）
-            lock.withLock { handleOcrResult(pkg, attempt) } // 回锁处理结果（改共享状态：节流/历史/打开记录）
+        // R-M5：并发事件直接丢弃（旧实现用大锁串行化，后续事件会排队并在锁外延迟后重复点击）。
+        if (!attemptInFlight.compareAndSet(false, true)) { // 已有事件在处理
+            pkg?.let { logSilent(it, "事件处理中，丢弃并发事件") } // 采样记录，避免刷屏
+            return // 直接返回，保证单次开屏只执行一轮
+        }
+        try { // 保证在飞标记一定释放
+            // 锁只覆盖状态判断（包名切换/节流/候选筛选），节点匹配与 OCR 在锁外执行。
+            val outcome = processEvent(pkg, cls, fromWindowState) // 处理事件（内部仅短锁）
+            // §5.38：OCR（截图 + MLKit 识别）在锁外执行；matchAndClick 内部有 inFlight 去重。
+            if (outcome != null && pkg != null) { // 有 OCR 候选
+                val attempt = ocr.matchAndClick(
+                    outcome.ocrCandidates,
+                    pkg,
+                    outcome.cold,
+                    outcome.allowFullScreen
+                ) // 锁外 OCR（冷/热启动节流不同）
+                commitOcrResult(pkg, attempt, outcome.adSignal, outcome.generation) // 提交结果（仅短锁改状态）
+            }
+        } finally {
+            attemptInFlight.set(false) // 释放并发控制
         }
         // 统一出口：本轮处理结束，仍处于开屏窗口且未跳过 → 排程延迟复扫（§5.37）
         maybeScheduleRescan(pkg, cls) // 排程复扫（跳过成功或窗口过时自然不排）
     }
 
     /**
-     * 处理 OCR 结果（在事件锁内调用，修改共享状态）。
+     * 本轮事件的状态快照（锁内计算，锁外使用）。
+     *
+     * @param ocrCandidates 待执行的 OCR 规则
+     * @param adSignal 控件树广告信号
+     * @param allowFullScreen 是否允许全屏 OCR
+     * @param generation 生成本快照时的前台代数
+     * @param cold 本次是否冷启动（OCR 节流策略用）
+     */
+    private data class EventOutcome(
+        val ocrCandidates: List<Rule>,
+        val adSignal: AdSignalDetector.Signal,
+        val allowFullScreen: Boolean,
+        val generation: Long,
+        val cold: Boolean
+    )
+
+    /**
+     * 按广告信号写入本次打开结论。
+     *
+     * 只有控件树出现广告特征才记"未跳过"；无特征记"确认无广告"；
+     * 控件树为空/无文本记"无法判断"——修正旧口径"有规则即未跳过"的失真统计。
+     */
+    private fun classifyLaunch(pkg: String, signal: AdSignalDetector.Signal, notSkippedReason: String) { // 写入分类结论
+        when (SkipOrchestrator.classification(signal)) { // 纯逻辑归类（R-M11）
+            SkipOrchestrator.LaunchClassification.NOT_SKIPPED -> launchStore.markNotSkipped(pkg, notSkippedReason) // 有广告特征但没跳过
+            SkipOrchestrator.LaunchClassification.NO_AD -> launchStore.markNoAd(pkg) // 确认无广告
+            SkipOrchestrator.LaunchClassification.UNKNOWN -> launchStore.markUnknown(pkg, "控件树无可判定信号") // 不能下结论
+        }
+    }
+
+    /**
+     * 提交 OCR 结果（锁外执行 OCR 后调用；内部只在写共享状态时短锁）。
      *
      * @param pkg 前台包名
      * @param attempt OCR 尝试结果（见 [OcrAttempt]）
+     * @param adSignal 控件树广告信号
+     * @param generation 生成本轮快照时的前台代数
      */
-    private suspend fun handleOcrResult(pkg: String, attempt: OcrAttempt) { // 处理 OCR 结果
+    private suspend fun commitOcrResult(
+        pkg: String,
+        attempt: OcrAttempt,
+        adSignal: AdSignalDetector.Signal,
+        generation: Long
+    ) { // 提交 OCR 结果
         when (attempt) { // 按结果类型分支
             is OcrAttempt.Executed -> { // 本次真实执行了截图+识别
                 val ocrHit = attempt.hit // 取命中的规则（未命中为 null）
                 if (ocrHit != null) { // OCR 命中
-                    engine.markTriggered(ocrHit.id, System.currentTimeMillis()) // 标记规则触发
-                    onSkipSucceeded(pkg, ocrHit, null) // 记录跳过成功
+                    onSkipSucceeded(pkg, ocrHit, null, generation) // 记录跳过成功（内部校验代数）
                 } else { // 真实执行后仍未命中
-                    launchStore.markNotSkipped(pkg, "OCR识别不到跳过按钮") // 标记"未跳过"并附原因（§5.36/§5.38）
+                    classifyLaunch(pkg, adSignal, "OCR识别不到跳过按钮") // 按广告信号决定未跳过/无广告/无法判断
                 }
             }
-            is OcrAttempt.Throttled -> { /* 被节流/in-flight 拦下未截图，不算尝试，保持原状态 */ }
+            is OcrAttempt.Throttled -> classifyLaunch(pkg, adSignal, "OCR被节流且控件树未匹配") // 没有真实 OCR 尝试，但仍可按控件树信号归类
         }
     }
 
@@ -219,10 +278,11 @@ class WindowEventProcessor(
      * 因此把 [lastPkg] 置空，使应用重新可见产生的下一个事件被视为"重新切换"，自然重走开屏判定。
      */
     suspend fun onScreenOn() { // 屏幕亮起/解锁时重置开屏检测
-        lock.withLock { // 加锁避免并发
+        lock.withLock { // 加锁避免并发（纯内存操作，无 IO/无延时）
             lastPkg = null // 强制下次事件视为切换，重新进入开屏窗口
             pkgForegroundAt = 0L // 清空前台时间
             skippedThisLaunch = false // 重置"已跳过"标记
+            launchGeneration++ // 代数递增：此前在途的动作/OCR 结果不得再提交
             engine.resetThrottle() // 重置规则引擎节流
             ocr.resetThrottle() // 重置 OCR 按包名节流
             Logger.i("屏幕亮起/解锁，已重置开屏检测") // 记录重置（此前成功路径完全静默，无法验证 §5.34 是否生效）
@@ -243,67 +303,80 @@ class WindowEventProcessor(
         Logger.d("$msg($pkg)") // 输出 debug 日志
     }
 
-    private suspend fun processEvent(pkgRaw: String?, cls: String?, fromWindowState: Boolean): List<Rule>? { // 内部：实际处理逻辑，返回待 OCR 候选（null=无需 OCR）
+    /** 锁内算出的公开状态（锁外只读使用）。 */
+    private data class StatePlan(
+        val switched: Boolean,
+        val candidates: List<Rule>,
+        val inSplashWindow: Boolean,
+        val generation: Long,
+        val cold: Boolean
+    )
+
+    private suspend fun processEvent(pkgRaw: String?, cls: String?, fromWindowState: Boolean): EventOutcome? { // 内部：实际处理逻辑
         val pkg = pkgRaw ?: return null // 取事件来源包名，无则返回
-        // 绝不处理本应用自身窗口：否则通用兜底规则会匹配到小狐自己界面上的"跳过/关闭/关闭服务"等文字，
-        // 自动点击电源按钮（contentDescription="关闭服务"）→ 跳系统无障碍设置 → 返回后再次自点 → 无限跳转死循环。
-        if (pkg == service.packageName) { // 事件来自本应用自身
-            Logger.d("忽略本应用自身窗口事件") // 记录 debug
-            return null // 直接短路，不做任何匹配/点击
-        }
-        // 系统 UI 界面硬排除：设置/桌面/系统UI等永不参与跳广告（防通用兜底误点，
-        // 如无障碍设置页"小狐 - 广告自动跳过"被点击跳回 APP）。独立于可变白名单，作为硬性短路。
-        if (isSystemUi(pkg)) { // 包名属于系统界面
-            Logger.d("忽略系统界面 $pkg") // 记录 debug
-            return null // 直接短路，不做任何匹配/点击
-        }
-        // 白名单检查：O(1) HashSet 查询，必须在候选筛选前短路
-        if (whitelist.isWhitelisted(pkg)) { // 包名在白名单
-            Logger.d("$pkg 在白名单内，跳过处理") // 记录 debug 日志
-            return null // 直接返回
-        }
-        // 应用切换时重置节流，并记录进入前台的时间（用于界定开屏窗口）
-        val now = System.currentTimeMillis() // 当前时间戳
-        // §5.41 空闲重入（事件驱动解锁重置）：包名未变但前台停留超过 IDLE_REENTRY_MS 后再次
-        // 出现 TYPE_WINDOW_STATE_CHANGED（Activity onResume 必产生），大概率是息屏/锁屏后回到前台
-        // ——ColorOS 广播管控会 SKIPPED 掉 SCREEN_ON/USER_PRESENT（实测连前台服务进程也被跳过，
-        // 而同进程 LeakCanary 的 SCREEN_OFF 能正常投递，证明是 SCREEN_ON 定向筛选），§5.34 广播
-        // 路线在此类 ROM 上不可用，故改由事件流自身判定。只信任窗口切换事件，contentChanged 不触发
-        //（高频且不代表回前台）；复扫（§5.37）也不触发（复扫仅在开屏窗口内排程，不会满足空闲条件）。
-        val isIdleReentry = pkg == lastPkg && fromWindowState && (now - pkgForegroundAt) > IDLE_REENTRY_MS // 是否空闲重入
-        if (pkg != lastPkg || isIdleReentry) { // 包名变化或空闲重入，均视为（重新）进入前台
-            if (isIdleReentry) { // 空闲重入：显式记录（验证解锁重置是否生效的关键观测点）
-                Logger.i("前台停留 ${(now - pkgForegroundAt) / 1000}s 后重入 $pkg，重置开屏检测（§5.41）") // 记录重入
+        // 自身窗口/系统 UI/白名单：纯判断，用 Orchestrator 统一短路（R-M11）
+        when (SkipOrchestrator.ignoreReason(
+            pkg, service.packageName, isSystemUi(pkg), whitelist.isWhitelisted(pkg)
+        )) {
+            SkipOrchestrator.IgnoreReason.SELF -> { // 本应用自身
+                Logger.d("忽略本应用自身窗口事件") // 记录 debug
+                return null
             }
-            engine.resetThrottle() // 重置规则引擎节流
-            ocr.resetThrottle() // 重置 OCR 按包名节流，避免冷启动被历史时间戳误拦
-            // 冷启动判定（§5.38 B2）：须在 onOpened 落库前读取"上一次打开时间"（lastOpenAt 返回的即上一次）
-            val prevOpen = launchStore.lastOpenAt(pkg) // 该包名最近一次历史打开时间（无则为 null）
-            currentLaunchCold = prevOpen == null || (now - prevOpen) > COLD_LAUNCH_THRESHOLD_MS // 无记录或超阈值 = 冷启动
-            lastPkg = pkg // 更新上次包名
-            pkgForegroundAt = now // 记录本次进入前台时间
-            skippedThisLaunch = false // 新的一次进入，重置"已跳过"标记
-            launchStore.onOpened(resolveAppName(pkg), pkg) // 记录本次应用打开（初始状态无广告）
+            SkipOrchestrator.IgnoreReason.SYSTEM_UI -> { // 系统界面
+                Logger.sampled("system_ui:$pkg", 5 * 60 * 1000L, "忽略系统界面 $pkg") // 5 分钟采样
+                return null
+            }
+            SkipOrchestrator.IgnoreReason.WHITELIST -> { // 白名单
+                Logger.d("$pkg 在白名单内，跳过处理") // 记录 debug 日志
+                return null
+            }
+            SkipOrchestrator.IgnoreReason.NONE -> Unit // 需要处理
+        }
+        val now = System.currentTimeMillis() // 当前时间戳
+        // 冷启动判定需要在锁外读上一次打开时间（磁盘 IO），避免持锁读盘（R-M5）
+        val prevOpen = if (pkg != lastPkg) launchStore.lastOpenAt(pkg) else null // 该包名上一次打开时间
+        // 短锁：只做纯内存状态判断与更新；节点匹配/OCR/delay/落盘全部在锁外
+        val state = lock.withLock {
+            val isIdleReentry = SkipOrchestrator.isIdleReentry(
+                pkg, lastPkg, fromWindowState, now, pkgForegroundAt, IDLE_REENTRY_MS
+            ) // §5.41 空闲重入
+            var switched = false // 是否发生前台切换
+            if (pkg != lastPkg || isIdleReentry) { // 包名变化或空闲重入
+                if (isIdleReentry) { // 空闲重入显式记录
+                    Logger.i("前台停留 ${(now - pkgForegroundAt) / 1000}s 后重入 $pkg，重置开屏检测（§5.41）")
+                }
+                engine.resetThrottle() // 重置规则引擎节流
+                ocr.resetThrottle() // 重置 OCR 按包名节流
+                currentLaunchCold = prevOpen == null || (now - prevOpen) > COLD_LAUNCH_THRESHOLD_MS // 冷启动判定
+                lastPkg = pkg // 更新上次包名
+                pkgForegroundAt = now // 记录本次进入前台时间
+                skippedThisLaunch = false // 新的一次进入，重置"已跳过"
+                launchGeneration++ // 代数递增，旧在途动作失效
+                switched = true // 标记已切换
+            }
+            val candidates = engine.candidates(pkg, cls, now) // 取出候选规则（纯内存）
+            val inWindow = SkipOrchestrator.isInSplashWindow(
+                now, pkgForegroundAt, skippedThisLaunch, SPLASH_WINDOW_MS
+            ) // 是否仍处于开屏窗口
+            StatePlan(switched, candidates, inWindow, launchGeneration, currentLaunchCold) // 返回状态快照
+        }
+        // 锁外：记录本次打开（会写 JSONL），不再阻塞状态锁
+        if (state.switched) {
+            launchStore.onOpened(resolveAppName(pkg), pkg) // 初始状态"待定"，处理完再归类
             Logger.d("切换到 $pkg") // 记录切换
         }
-        val candidates = engine.candidates(pkg, cls, now) // 取出候选规则
-        if (candidates.isEmpty()) { // 无候选（该应用无任何可用规则）
+        if (state.candidates.isEmpty()) { // 无候选（该应用无任何可用规则）
             logSilent(pkg, "无候选规则") // §5.40 C2：采样记录静默路径
+            if (state.inSplashWindow) launchStore.markUnknown(pkg, "无候选规则") // 开屏窗口内无规则 → 无法判断
             return null // 无候选直接返回
         }
-        // 注意（§5.36）：此处不再把"存在专属规则"直接标记为"未跳过"——热启动无广告/广告未填充时
-        // 同样有专属规则，却从未做过任何匹配尝试，提前标记会让"应用打开记录"出现大量
-        // "有广告没跳过"的假象误导用户。改为在下方节点匹配/OCR 真实执行后仍未命中时才标记。
-        // 系统性收敛：所有"基于关键词"的规则(TEXT/DESC/OCR，含应用专用与通用)只在开屏窗口内生效——
-        // 即刚切到前台 SPLASH_WINDOW_MS 内、且本次尚未成功跳过。离开启动阶段后不再匹配任何文字，
-        // 避免在应用内页(淘宝"我的/订单"、京东首页等)把"关闭/已关闭/取消/×"等正常状态或功能文案误当广告点击。
-        // 只有精确的 ID 规则(match.type==ID，直指特定广告控件)不受时间窗限制。
-        val inSplashWindow = (now - pkgForegroundAt) <= SPLASH_WINDOW_MS && !skippedThisLaunch // 是否仍处于开屏窗口
-        val effective = candidates.filter { it.match.type == MatchType.ID || inSplashWindow } // 关键词规则仅开屏窗口保留
-        if (effective.isEmpty()) { // 过滤后无候选（窗口外/已跳过，关键词规则被收敛）
+        // 系统性收敛：关键词规则只在开屏窗口内生效，精确 ID 规则不受时间窗限制（R-M11）
+        val effective = SkipOrchestrator.effectiveCandidates(state.candidates, state.inSplashWindow) // 过滤生效规则
+        if (effective.isEmpty()) { // 过滤后无候选
             logSilent(pkg, "开屏窗口外丢弃关键词规则") // §5.40 C2：采样记录静默路径
-            return null // 过滤后无候选直接返回
+            return null // 直接返回
         }
+        val generation = state.generation // 本轮代数快照
 
         var root = service.rootInActiveWindow ?: run { // 取当前窗口根节点（var 便于错位重试时替换）
             Logger.d("rootInActiveWindow 为 null") // 记录 debug
@@ -360,31 +433,72 @@ class WindowEventProcessor(
                     hits.forEach(NodeUtils::safeRecycle) // 回收全部命中节点，避免泄漏
                     return null // 终止本轮处理
                 }
+                if (generation != launchGeneration) { // 本轮快照已被新的前台切换取代
+                    Logger.d("命中 ${rule.id} 但前台代数已变化，放弃执行") // 记录放弃原因
+                    hits.forEach(NodeUtils::safeRecycle) // 回收全部命中节点
+                    return null // 不再点击旧前台
+                }
                 // 先提取命中文本（节点稍后会被 recycle）
                 val matchedText = (hits.first().text ?: hits.first().contentDescription)?.toString() // 取首个命中文本/描述
                 try { // 保证 hits 在 finally 中被回收
                     val ok = executeHits(pkg, rule, hits) // 执行规则动作（§5.42 多候选逐个点击）
                     if (ok) { // 执行成功
-                        engine.markTriggered(rule.id, System.currentTimeMillis()) // 标记规则已触发节流
-                        onSkipSucceeded(pkg, rule, matchedText) // 记录跳过成功
+                        onSkipSucceeded(pkg, rule, matchedText, generation) // 记录跳过成功（内部提交节流+状态）
                         return null // 已跳过，无需 OCR（复扫由 handle 按 skippedThisLaunch 判断，不会排程）
                     }
                 } finally {
                     hits.forEach(NodeUtils::safeRecycle) // 回收全部命中节点
                 }
             }
-            // 节点匹配真实执行过（nodeRules 非空）且全部未命中 → 标记"未跳过"并附原因（§5.36）。
-            if (nodeRules.isNotEmpty()) { // 存在真实执行过控件树匹配的规则
-                launchStore.markNotSkipped(pkg, "开屏窗口内控件树未匹配到跳过文字") // 标记未跳过 + 原因（§5.38）
+            // 节点匹配真实执行过（nodeRules 非空）且全部未命中 → 先判定控件树广告信号，
+            // 有 OCR 候选则把信号带给锁外 OCR 后再定结论；否则直接按信号归类（§5.36 / B2 统计口径）。
+            val ocrEnabled = ocrEnabledFlow.value // 读内存快照（不再锁内 first() 读 DataStore）
+            val ocrCandidates = if (ocrEnabled) {
+                effective.filter { it.match.type == MatchType.OCR } // 取 OCR 类型候选（同样受开屏窗口收敛）
+            } else {
+                emptyList()
+            }
+            // 一次遍历同时得到广告信号与开屏结构特征，避免为 OCR 预判再走一遍控件树
+            val summary = if (nodeRules.isNotEmpty() || ocrCandidates.isNotEmpty()) {
+                NodeUtils.summary(root)
+            } else {
+                null
+            }
+            val adSignal = if (nodeRules.isNotEmpty() && summary != null) {
+                AdSignalDetector.detect(summary.texts)
+            } else {
+                AdSignalDetector.Signal.UNKNOWN
             }
 
-            // OCR 兜底：此处只算出候选并返回，由 handle 在锁外执行截图识别（§5.38 移出事件锁）
-            val ocrEnabled = ocrEnabledFlow.value // 读内存快照（不再锁内 first() 读 DataStore）
-            if (!ocrEnabled) return null // 未开启直接返回
-            val ocrCandidates = effective.filter { it.match.type == MatchType.OCR } // 取 OCR 类型候选（同样受开屏窗口收敛）
-            if (ocrCandidates.isEmpty()) return null // 无 OCR 候选直接返回
-            Logger.d("OCR 兜底启动 (${ocrCandidates.size} 条候选)") // 记录 OCR 启动
-            return ocrCandidates // 交由 handle 锁外执行
+            if (ocrCandidates.isNotEmpty() && summary != null) { // 有 OCR 候选：先用结构特征预判是否值得 OCR
+                val gate = SplashGate.decide(summary.nodeCount, summary.clickableCount, summary.hasWebView)
+                Logger.event(
+                    Logger.Level.D,
+                    "ocr_gate",
+                    "pkg" to pkg,
+                    "nodes" to summary.nodeCount,
+                    "clickable" to summary.clickableCount,
+                    "webview" to summary.hasWebView,
+                    "decision" to gate.name
+                ) // 预判结果可聚合统计
+                val ocrPlan = SkipOrchestrator.ocrPlan(gate) // 纯逻辑把 gate 映射为 OCR 档位（R-M11）
+                if (ocrPlan == SkipOrchestrator.OcrPlan.NONE) { // 内容密集/无可点击控件：不做 OCR
+                    if (nodeRules.isNotEmpty()) classifyLaunch(pkg, adSignal, "开屏窗口内控件树未匹配到跳过文字")
+                    return null
+                }
+                // 只有 FULL_SCREEN 才允许全屏；CORNER_ONLY 只截角部小图
+                return EventOutcome(
+                    ocrCandidates,
+                    adSignal,
+                    allowFullScreen = ocrPlan == SkipOrchestrator.OcrPlan.FULL_SCREEN,
+                    generation = generation,
+                    cold = state.cold
+                )
+            }
+            if (nodeRules.isNotEmpty()) { // 真实执行过控件树匹配且未命中 → 按信号归类
+                classifyLaunch(pkg, adSignal, "开屏窗口内控件树未匹配到跳过文字") // 有广告特征才记"未跳过"
+            }
+            return null // 无需 OCR
         } finally {
             NodeUtils.safeRecycle(root) // 回收根节点（复扫排程已移到 handle 统一出口 §5.38）
         }
@@ -419,7 +533,7 @@ class WindowEventProcessor(
         hits: List<AccessibilityNodeInfo> // 全部命中候选节点
     ): Boolean { // 返回是否已执行点击动作
         // 单候选：维持历史行为（点一次即结束），不引入验证延迟
-        if (hits.size <= 1) { // 仅 0/1 个候选
+        if (SkipOrchestrator.attemptMode(hits.size) == SkipOrchestrator.AttemptMode.SINGLE) { // 0/1 个候选
             return executor.execute(rule.action, node = hits.firstOrNull()) // 直接执行（与旧逻辑等价）
         }
         var lastOk = false // 最后一次点击手势是否发出（用于全候选用尽时的返回值）
@@ -427,7 +541,7 @@ class WindowEventProcessor(
             val ok = executor.execute(rule.action, node = hits[index]) // 执行当前候选动作
             if (ok) lastOk = true // 手势已发出，记录
             if (!ok) continue // 手势发出失败（如节点失效），直接试下一个候选
-            if (index == hits.lastIndex) break // 已是最后一个候选，点击发出即结束
+            if (!SkipOrchestrator.shouldVerifyAfterClick(index, hits.size)) break // 最后一个候选：点击发出即结束
             delay(CANDIDATE_VERIFY_DELAY_MS) // 等待广告响应（§5.42：600ms 内倒计时走不完）
             if (!ruleStillHits(pkg, rule)) { // 复查：规则不再命中（广告已关）或窗口已切走
                 Logger.i("候选 ${index + 1}/${hits.size} 已生效，广告关闭") // 记录生效
@@ -483,11 +597,30 @@ class WindowEventProcessor(
         }
     }
 
-    private suspend fun onSkipSucceeded(pkg: String, rule: Rule, matchedText: String?) { // 内部：跳过成功后处理
-        skippedThisLaunch = true // 本次进入已成功跳过：关闭通用兜底，避免随后在首页/信息流误点
-        settings.incrementTotalSkip() // 累计跳过计数
-        history.record(resolveAppName(pkg), rule, rule.action.type, matchedText, pkg) // 写入历史记录（传实际事件包名，修复通用规则落库空包名）
-        launchStore.markSkipped(pkg) // 将本次打开记录升级为"已跳过"
+    private suspend fun onSkipSucceeded(
+        pkg: String,
+        rule: Rule,
+        matchedText: String?,
+        generation: Long
+    ) { // 内部：跳过成功后处理
+        // 只在短锁内提交"已跳过"标记与节流时间；计数/历史/打开记录落盘全部移到锁外（R-M5）
+        val committed = lock.withLock {
+            if (generation != launchGeneration) { // 旧前台的迟到结果
+                false // 不提交
+            } else {
+                skippedThisLaunch = true // 本次进入已成功跳过：关闭通用兜底，避免随后在首页/信息流误点
+                engine.markTriggered(rule.id, System.currentTimeMillis()) // 规则节流（仅内存）
+                true
+            }
+        }
+        if (!committed) { // 前台已切换：旧前台的"已跳过"标记不能回写新前台，但这次点击确实发生了
+            Logger.i("跳过结果属于已切走的前台（generation=$generation），只记录结果、不回写本次前台状态")
+        }
+        // 计数/历史/打开记录是"动作事实"，与前台代数无关：任何提前 return 都会造成
+        // "广告确实被跳过，但累计跳过为 0、历史与开屏记录缺失"（R8/混淆无关，纯逻辑丢弃）
+        settings.incrementTotalSkip() // 累计跳过计数（锁外 DataStore 写）
+        history.record(resolveAppName(pkg), rule, rule.action.type, matchedText, pkg) // 写入历史记录（锁外 JSONL 写）
+        launchStore.markSkipped(pkg, resolveAppName(pkg)) // 升级打开记录；缺记录时补写，保证可追溯
         val enableNoti = skipNotiEnabledFlow.value // 读内存快照（通知开关）
         if (enableNoti) { // 通知开启
             SkipNotifier.notify(service, rule.name) // 发送跳过通知
@@ -495,10 +628,5 @@ class WindowEventProcessor(
     }
 
     /** 解析包名对应的应用名（带缓存，查不到时回退包名）。 */
-    private fun resolveAppName(pkg: String): String = appLabelCache.getOrPut(pkg) { // 内部：取应用名，带缓存
-        runCatching { // 容错执行
-            val pm = service.packageManager // 取 PackageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() // 查应用名并转字符串
-        }.getOrDefault(pkg) // 失败时回退为包名
-    }
+    private fun resolveAppName(pkg: String): String = AppLabelResolver.resolve(service.packageManager, pkg, appLabelCache) // 复用公共应用名解析器（§5.51）
 }

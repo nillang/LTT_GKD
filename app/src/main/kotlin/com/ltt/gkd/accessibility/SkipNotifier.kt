@@ -1,13 +1,14 @@
-package com.ltt.gkd.accessibility // 包声明：本文件属于无障碍处理包 com.ltt.gkd.accessibility
+package com.ltt.gkd.accessibility
 
-import android.app.NotificationManager // 导入 NotificationManager，发送通知
-import android.app.PendingIntent // 导入 PendingIntent，点击跳转
-import android.content.Context // 导入 Context，方法参数
-import android.content.Intent // 导入 Intent，构造跳转意图
-import androidx.core.app.NotificationCompat // 导入 NotificationCompat，构造通知
-import com.ltt.gkd.App // 导入 App，取通知 channel
-import com.ltt.gkd.R // 导入 R，资源引用
-import com.ltt.gkd.ui.main.MainActivity // 导入 MainActivity，通知点击目标
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import com.ltt.gkd.App
+import com.ltt.gkd.R
+import com.ltt.gkd.ui.main.MainActivity
+import com.ltt.gkd.util.Logger
 
 /** 跳过事件通知器（轻量封装，避免在核心处理器中堆积通知代码）。 */
 object SkipNotifier {
@@ -39,6 +40,7 @@ object SkipNotifier {
             .setAutoCancel(true) // 点击后自动消失
             .build() // 构建通知
         // 用规则名 hashCode 当 ID，避免同一规则通知堆积
-        runCatching { nm.notify(ruleName.hashCode(), n) } // 发送通知，捕获异常避免崩溃
+        runCatching { nm.notify(ruleName.hashCode(), n) }
+            .onFailure { Logger.d("跳过事件通知发送失败", it) } // 通知失败不影响跳过本身
     }
 }

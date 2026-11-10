@@ -1,30 +1,30 @@
-package com.ltt.gkd.ui.chart // 声明包名，共用图表组件所在的包
+﻿package com.ltt.gkd.ui.chart
 
-import androidx.compose.foundation.Canvas // 导入 Canvas，自绘柱状图
-import androidx.compose.foundation.isSystemInDarkTheme // 导入深色主题判断
-import androidx.compose.foundation.layout.Arrangement // 导入排列方向
-import androidx.compose.foundation.layout.Box // 导入 Box 容器
-import androidx.compose.foundation.layout.Column // 导入纵向容器
-import androidx.compose.foundation.layout.Row // 导入横向容器
-import androidx.compose.foundation.layout.Spacer // 导入占位
-import androidx.compose.foundation.layout.fillMaxSize // 导入填满尺寸
-import androidx.compose.foundation.layout.fillMaxWidth // 导入填满宽度
-import androidx.compose.foundation.layout.height // 导入高度
-import androidx.compose.foundation.layout.padding // 导入内边距
-import androidx.compose.foundation.shape.RoundedCornerShape // 导入圆角形状
-import androidx.compose.material3.MaterialTheme // 导入主题
-import androidx.compose.material3.Surface // 导入 Surface 容器
-import androidx.compose.material3.Text // 导入文本
-import androidx.compose.runtime.Composable // 标记为 Composable
-import androidx.compose.ui.Alignment // 导入对齐
-import androidx.compose.ui.Modifier // 导入修饰符
-import androidx.compose.ui.geometry.CornerRadius // 导入圆角半径
-import androidx.compose.ui.geometry.Offset // 导入坐标
-import androidx.compose.ui.geometry.Size // 导入尺寸
-import androidx.compose.ui.graphics.Color // 导入颜色
-import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
-import androidx.compose.ui.unit.dp // 导入 dp 单位
-import androidx.compose.ui.unit.sp // 导入 sp 单位
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * 最近 7 天趋势柱状图：纯 Canvas 绘制，无第三方依赖（v5 设计语言）。
@@ -46,18 +46,18 @@ fun WeekTrendChart(data: List<Pair<String, Int>>, title: String = "最近 7 天�
 
     Surface( // 卡片容器
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp), // 水平边距
-        shape = RoundedCornerShape(12.dp), // 圆角
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface, // 表面色
         tonalElevation = 1.dp // 轻微 tonal
     ) {
-        Column(Modifier.padding(16.dp)) { // 内边距
+        Column(Modifier.padding(16.dp)) {
             Text( // 图表标题
                 title, // 文案（调用方可定制）
-                fontSize = 11.sp, // 字号
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold, // 半粗体
                 color = labelColor // 标签色
             )
-            Spacer(Modifier.height(12.dp)) // 间距
+            Spacer(Modifier.height(12.dp))
 
             // 柱状图区域：Canvas 高度 120dp
             Box(
@@ -101,11 +101,11 @@ fun WeekTrendChart(data: List<Pair<String, Int>>, title: String = "最近 7 天�
                 }
             }
 
-            Spacer(Modifier.height(4.dp)) // 间距
+            Spacer(Modifier.height(4.dp))
 
             // X 轴标签
             Row( // 日期标签行
-                Modifier.fillMaxWidth(), // 占满宽度
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly // 均匀分布
             ) {
                 data.forEach { (label, count) -> // 遍历数据
@@ -115,7 +115,7 @@ fun WeekTrendChart(data: List<Pair<String, Int>>, title: String = "最近 7 天�
                         Text( // 计数值
                             count.toString(), // 数值
                             fontSize = 9.sp, // 极小字号
-                            fontWeight = FontWeight.Bold, // 加粗
+                            fontWeight = FontWeight.Bold,
                             color = valColor // 数值色
                         )
                         Text( // 日期标签

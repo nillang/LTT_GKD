@@ -1,9 +1,9 @@
 @file:OptIn(kotlin.ExperimentalStdlibApi::class) // 文件级 OptIn：声明使用实验性标准库 API
 
-package com.ltt.gkd.util // 包声明：本文件属于工具包 com.ltt.gkd.util
+package com.ltt.gkd.util
 
-import com.squareup.moshi.Moshi // 导入 Moshi 主类，JSON 序列化库入口
-import com.squareup.moshi.adapter // 导入 reified 泛型 adapter 扩展函数
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.adapter
 
 /**
  * 全局 Moshi 单例。

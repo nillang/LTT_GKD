@@ -1,9 +1,9 @@
-package com.ltt.gkd.util // 包声明：本文件属于工具包 com.ltt.gkd.util
+package com.ltt.gkd.util
 
-import androidx.lifecycle.LifecycleOwner // 导入 LifecycleOwner，作为扩展接收者，表示具有生命周期的组件
-import com.ltt.gkd.App // 导入 App，用于获取全局应用实例及其协程作用域
-import kotlinx.coroutines.CoroutineScope // 导入 CoroutineScope，作为挂起 lambda 的接收者
-import kotlinx.coroutines.launch // 导入 launch，用于在协程作用域中启动新协程
+import androidx.lifecycle.LifecycleOwner
+import com.ltt.gkd.App
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * 用 App 全局协程作用域启动任务。

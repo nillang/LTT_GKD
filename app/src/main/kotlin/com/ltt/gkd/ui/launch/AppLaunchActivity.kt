@@ -1,10 +1,10 @@
-package com.ltt.gkd.ui.launch // 包声明：应用打开记录 UI 所在的包
+package com.ltt.gkd.ui.launch
 
-import android.os.Bundle // 导入 Bundle
-import androidx.activity.ComponentActivity // 导入 ComponentActivity
-import androidx.activity.compose.setContent // 导入 setContent
-import com.ltt.gkd.App // 导入 App，取全局 launchHistory 单例
-import com.ltt.gkd.ui.theme.LTTGKDTheme // 导入应用主题
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import com.ltt.gkd.App
+import com.ltt.gkd.ui.theme.LTTGKDTheme
 
 /**
  * 应用打开记录 Activity。

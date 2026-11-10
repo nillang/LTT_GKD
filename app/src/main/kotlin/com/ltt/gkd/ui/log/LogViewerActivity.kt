@@ -1,10 +1,10 @@
-package com.ltt.gkd.ui.log // 声明包名
+package com.ltt.gkd.ui.log
 
-import android.os.Bundle // 导入 Bundle
-import androidx.activity.ComponentActivity // 导入 ComponentActivity
-import androidx.activity.compose.setContent // 导入 setContent
-import com.ltt.gkd.ui.log.LogViewerScreen // 导入日志查看 Composable
-import com.ltt.gkd.ui.theme.LTTGKDTheme // 导入应用主题
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import com.ltt.gkd.ui.log.LogViewerScreen
+import com.ltt.gkd.ui.theme.LTTGKDTheme
 
 /**
  * 日志查看 Activity。

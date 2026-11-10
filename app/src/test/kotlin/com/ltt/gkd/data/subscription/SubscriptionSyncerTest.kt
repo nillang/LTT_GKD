@@ -1,20 +1,22 @@
-package com.ltt.gkd.data.subscription  // 包声明：与被测类同包，便于访问包内成员
+package com.ltt.gkd.data.subscription
 
-import com.ltt.gkd.data.rule.Rule  // 导入规则数据类
-import com.ltt.gkd.data.rule.RuleSet  // 导入规则集数据类
-import com.ltt.gkd.data.rule.RuleSource  // 导入规则来源枚举
-import com.ltt.gkd.util.globalAdapter  // 导入全局 JSON 适配器
-import io.mockk.coEvery  // 导入 mockk 的挂起函数桩：coEvery
-import io.mockk.mockk  // 导入 mockk 创建 mock 对象
-import kotlinx.coroutines.test.runTest  // 导入协程测试运行器 runTest
-import org.junit.After  // 导入 After 注解
-import org.junit.Assert.assertEquals  // 导入断言：相等
-import org.junit.Assert.assertFalse  // 导入断言：假
-import org.junit.Assert.assertTrue  // 导入断言：真
-import org.junit.Before  // 导入 Before 注解
-import org.junit.Test  // 导入 Test 注解
-import java.io.File  // 导入文件类
-import java.nio.file.Files  // 导入 NIO Files（创建临时目录）
+import com.ltt.gkd.data.rule.MatchTarget
+import com.ltt.gkd.data.rule.MatchType
+import com.ltt.gkd.data.rule.Rule
+import com.ltt.gkd.data.rule.RuleSet
+import com.ltt.gkd.data.rule.RuleSource
+import com.ltt.gkd.util.globalAdapter
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 /**
  * [SubscriptionSyncer] 单元测试：覆盖订阅取数 + 落地的核心编排逻辑。
@@ -94,6 +96,72 @@ class SubscriptionSyncerTest {  // 订阅同步器测试类
         assertFalse("旧文件应被清理", File(tmpDir, "s1__old.json").exists())  // 旧文件已删
         assertTrue("其它源文件应保留", File(tmpDir, "s2__keep.json").exists())  // 其它源保留
         assertTrue("新文件已写入", File(tmpDir, "s1__rules.json").exists())  // 新文件存在
+    }
+
+    @Test  // 测试注解
+    fun `远程危险正则被剔除`() = runTest {  // 测试：ReDoS 正则静态拦截
+        val dangerous = rule("danger_splash", "危险").copy(  // 嵌套量词正则
+            match = MatchTarget(type = MatchType.TEXT, text = listOf("(a+)+"), regex = true)
+        )
+        val safe = rule("safe_splash", "安全").copy(  // 正常关键词规则
+            match = MatchTarget(type = MatchType.TEXT, text = listOf("跳过"))
+        )
+        coEvery { gist.fetchRuleSets(gid) } returns listOf(  // 拉取包含危险与安全规则
+            "rules.json" to RuleSet(name = "测试", rules = listOf(dangerous, safe))
+        )
+
+        val result = syncer.sync(gistSource(), tmpDir)  // 执行同步
+
+        assertTrue(result.success)  // 同步仍成功
+        assertEquals(1, result.ruleCount)  // 危险规则被剔除，只计安全规则
+        val rs = globalAdapter<RuleSet>().fromJson(File(tmpDir, "s1__rules.json").readText())!!  // 解析落地文件
+        assertEquals(listOf("safe_splash"), rs.rules.map { it.id })  // 只保留安全规则
+    }
+
+    @Test  // 测试注解
+    fun `远程规则禁止 BACK 动作`() = runTest {  // B5：远程规则不得触发系统返回键
+        val back = rule("back_splash", "返回").copy(
+            action = com.ltt.gkd.data.rule.MatchAction(type = com.ltt.gkd.data.rule.ActionType.BACK)
+        )
+        val safe = rule("safe_splash", "安全")
+        coEvery { gist.fetchRuleSets(gid) } returns listOf(
+            "rules.json" to RuleSet(name = "测试", rules = listOf(back, safe))
+        )
+
+        val result = syncer.sync(gistSource(), tmpDir)
+
+        assertTrue(result.success)
+        assertEquals(1, result.ruleCount)
+        val rs = globalAdapter<RuleSet>().fromJson(File(tmpDir, "s1__rules.json").readText())!!
+        assertEquals(listOf("safe_splash"), rs.rules.map { it.id })
+    }
+
+    @Test  // 测试注解
+    fun `非 HTTPS 订阅源同步直接失败`() = runTest {  // B5：HTTPS-only
+        val insecure = gistSource().copy(url = "http://example.com/rules.json")
+        coEvery { gist.fetchRuleSets(any()) } returns listOf(
+            "rules.json" to RuleSet(name = "测试", rules = listOf(rule("a_splash", "A")))
+        )
+
+        val result = syncer.sync(insecure, tmpDir)
+
+        assertFalse(result.success)
+        assertEquals(0, result.ruleCount)
+        assertFalse(File(tmpDir, "s1__rules.json").exists())
+    }
+
+    @Test  // 测试注解
+    fun `同步后不残留临时文件`() = runTest {  // 测试：原子落盘无残留
+        coEvery { gist.fetchRuleSets(gid) } returns listOf(  // 正常一份规则
+            "rules.json" to RuleSet(name = "测试", rules = listOf(rule("a_splash", "A")))
+        )
+
+        syncer.sync(gistSource(), tmpDir)  // 执行同步
+
+        assertTrue(  // 临时文件必须清理
+            "不应残留 .tmp",
+            tmpDir.listFiles()?.none { it.name.endsWith(".tmp") } == true
+        )
     }
 
     @Test  // 测试注解

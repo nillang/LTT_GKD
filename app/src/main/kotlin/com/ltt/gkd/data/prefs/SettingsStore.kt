@@ -1,17 +1,17 @@
-package com.ltt.gkd.data.prefs  // 声明包名，设置存储所在的包
+package com.ltt.gkd.data.prefs
 
-import android.content.Context  // 导入 Context 类，用于访问应用上下文
-import androidx.datastore.core.DataStore  // 导入 DataStore 接口
-import androidx.datastore.preferences.core.Preferences  // 导入 Preferences 数据类型
-import androidx.datastore.preferences.core.booleanPreferencesKey  // 导入布尔键构造函数
-import androidx.datastore.preferences.core.edit  // 导入 edit 扩展
-import androidx.datastore.preferences.core.intPreferencesKey  // 导入整型键构造函数
-import androidx.datastore.preferences.core.stringPreferencesKey  // 导入字符串键构造函数
-import androidx.datastore.preferences.core.stringSetPreferencesKey  // 导入字符串集合键构造函数
-import androidx.datastore.preferences.preferencesDataStore  // 导入顶层 preferencesDataStore 委托
-import com.ltt.gkd.util.TokenCipher  // 导入 Token 加解密工具
-import kotlinx.coroutines.flow.Flow  // 导入 Flow，冷流
-import kotlinx.coroutines.flow.map  // 导入 map 操作符
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.ltt.gkd.util.TokenCipher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /**
  * 全局 DataStore 委托（文件级别，整个应用共享一个实例）。
@@ -28,8 +28,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
  */
 class SettingsStore(private val context: Context) {  // 设置存储类
 
-    /** 日志开关：控制 Logger V/D 级输出（I/W/E 始终输出）。 */
-    val logEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_LOG] ?: true }  // 日志开关 Flow，默认 true（设置页已改为纯日志入口，无开关，保证日志内容可用）
+    /** 详细日志开关：控制 Logger V/D 级输出（I/W/E 始终输出）。 */
+    val logEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_LOG] ?: false }  // 详细日志 Flow，默认 false（日常只留 I/W/E，降低日志量与耗电；排查时设置页开启）
     /** OCR 兜底开关：控件树找不到时截图识别。 */
     val ocrEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_OCR] ?: true }  // OCR 开关 Flow，默认 true
     /** 自动订阅更新开关。 */
@@ -43,6 +43,10 @@ class SettingsStore(private val context: Context) {  // 设置存储类
     /** 通知管理总开关（§10.3）：关闭后监听服务不再执行任何过滤动作。 */
     val notificationEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTI_MGR] ?: false }  // 通知管理总开关 Flow，默认 false（用户显式开启）
     suspend fun setNotificationEnabled(enabled: Boolean) = context.dataStore.edit { it[KEY_NOTI_MGR] = enabled }  // 设置通知管理总开关方法
+
+    /** 1px 悬浮窗保活通道（R-M14）：默认关闭，用户在设置页显式开启后才挂载。 */
+    val keepAliveOverlayEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEPALIVE_OVERLAY] ?: false }  // 悬浮窗保活开关，默认 false
+    suspend fun setKeepAliveOverlay(enabled: Boolean) = context.dataStore.edit { it[KEY_KEEPALIVE_OVERLAY] = enabled }  // 设置悬浮窗保活开关
     /** 当前拦截模式 ID（§10.5 N2-a）：smart / standard / strict；默认智能模式（§5.46 观察模式移除）。 */
     val notificationMode: Flow<String> = context.dataStore.data.map { prefs ->  // 当前模式 Flow
         val stored = prefs[KEY_NOTI_MODE]  // 读存量值
@@ -87,6 +91,10 @@ class SettingsStore(private val context: Context) {  // 设置存储类
     val deviceId: Flow<String> = context.dataStore.data.map { it[KEY_DEVICE_ID] ?: "" }  // 设备 ID Flow，默认空
     suspend fun setDeviceId(id: String) = context.dataStore.edit { it[KEY_DEVICE_ID] = id }  // 设置设备 ID 方法
 
+    /** 是否已经弹过系统通知权限请求（只在首次启动弹一次，避免每次启动骚扰）。 */
+    val notifPermissionAsked: Flow<Boolean> = context.dataStore.data.map { it[KEY_NOTIF_ASKED] ?: false }  // 通知权限弹窗标记
+    suspend fun setNotifPermissionAsked(v: Boolean) = context.dataStore.edit { it[KEY_NOTIF_ASKED] = v }  // 记录已请求过
+
     // ---- GitHub 上传相关（Token 经 TokenCipher AES-GCM 加密存储） ----
     /** GitHub Personal Access Token（读取时自动解密）。 */
     val githubToken: Flow<String> = context.dataStore.data.map {  // GitHub Token Flow
@@ -95,7 +103,16 @@ class SettingsStore(private val context: Context) {  // 设置存储类
     /** Gist ID（首次上传后自动生成并保存）。 */
     val gistId: Flow<String> = context.dataStore.data.map { it[KEY_GIST_ID] ?: "" }  // Gist ID Flow，默认空
     suspend fun setGithubToken(t: String) = context.dataStore.edit {  // 设置 GitHub Token 方法
-        it[KEY_GH_TOKEN] = TokenCipher.encrypt(t)  // 写入时 AES-GCM 加密
+        if (t.isEmpty()) {  // 清空 Token
+            it[KEY_GH_TOKEN] = ""  // 直接写空串（无需加密）
+            return@edit  // 结束
+        }
+        val encrypted = TokenCipher.encrypt(t)  // 写入时 AES-GCM 加密（R-M8 fail-closed）
+        if (encrypted == null) {  // 加密不可用
+            com.ltt.gkd.util.Logger.w("Keystore 不可用，拒绝以明文保存 GitHub Token")  // 记录原因
+            return@edit  // 不落盘明文，保留旧值
+        }
+        it[KEY_GH_TOKEN] = encrypted  // 写入密文
     }
     suspend fun setGistId(id: String) = context.dataStore.edit { it[KEY_GIST_ID] = id }  // 设置 Gist ID 方法
 
@@ -123,6 +140,7 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_SUB_INTERVAL = intPreferencesKey("subscription_interval_hours")  // 更新间隔键
         private val KEY_NOTI_SKIP = booleanPreferencesKey("skip_notification_enabled")  // 跳过通知开关键
         private val KEY_NOTI_MGR = booleanPreferencesKey("notification_manager_enabled")  // 通知管理总开关键（§10.3）
+        private val KEY_KEEPALIVE_OVERLAY = booleanPreferencesKey("keepalive_overlay_enabled")  // 1px 悬浮窗保活开关键（R-M14，默认关）
         private val KEY_NOTI_MODE = stringPreferencesKey("notification_mode")  // 当前拦截模式键（§10.5 N2-a）
         private val KEY_TOTAL_SKIP = intPreferencesKey("total_skip_count")  // 累计跳过次数键
         private val KEY_OFFICIAL_SEEDED = booleanPreferencesKey("official_source_seeded")  // 官方源播种标记键
@@ -130,5 +148,6 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_DEVICE_ID = stringPreferencesKey("device_id")  // 设备 ID 键
         private val KEY_GH_TOKEN = stringPreferencesKey("github_token")  // GitHub Token 键（加密存储）
         private val KEY_GIST_ID = stringPreferencesKey("gist_id")  // Gist ID 键
+        private val KEY_NOTIF_ASKED = booleanPreferencesKey("notif_permission_asked")  // 通知权限首次请求标记键
     }
 }

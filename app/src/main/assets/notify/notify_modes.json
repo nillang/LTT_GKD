@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 14,
   "modes": [
     {
       "id": "smart",
@@ -48,6 +48,44 @@
           "priority": 95,
           "action": "SILENCE",
           "keywords": []
+        },
+        {
+          "id": "preset_smart_newspush",
+          "name": "资讯热榜推送",
+          "keywords": [
+            "今日热点",
+            "热点订阅",
+            "热榜",
+            "快讯",
+            "今日热门",
+            "热门榜单"
+          ],
+          "priority": 72,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_xiaoheihe",
+          "name": "小黑盒资讯推送",
+          "packageName": "com.max.xiaoheihe",
+          "keywords": [
+            "热点",
+            "资讯",
+            "订阅",
+            "新闻",
+            "公告",
+            "攻略"
+          ],
+          "priority": 110,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_xiaoheihe_news_channel",
+          "name": "小黑盒新闻资讯渠道",
+          "packageName": "com.max.xiaoheihe",
+          "channelId": "109361",
+          "keywords": [],
+          "priority": 111,
+          "action": "SILENCE"
         },
         {
           "id": "preset_smart_life",
@@ -148,6 +186,351 @@
           "keywords": [],
           "priority": 75,
           "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_netease_music",
+          "name": "网易云音乐营销推送",
+          "packageName": "com.netease.cloudmusic",
+          "channelId": "Heytap PUSH",
+          "priority": 88,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_ss_android_ugc_aweme_playlet_push",
+          "name": "抖音短视频营销推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "playlet_push",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_ss_android_ugc_aweme_SUBSCRIPTION",
+          "name": "抖音短视频营销推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "SUBSCRIPTION",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_taobao_taobao_taobao_notify",
+          "name": "淘宝营销推送",
+          "packageName": "com.taobao.taobao",
+          "channelId": "taobao_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_taobao_taobao_taobao_agoo_channel_id",
+          "name": "淘宝营销推送",
+          "packageName": "com.taobao.taobao",
+          "channelId": "taobao_agoo_channel_id",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_taobao_idlefish_idlefish_push_alive",
+          "name": "闲鱼营销推送",
+          "packageName": "com.taobao.idlefish",
+          "channelId": "idlefish_push_alive",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_autonavi_minimap_gaodedt_notify",
+          "name": "高德地图营销推送",
+          "packageName": "com.autonavi.minimap",
+          "channelId": "gaodedt_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_autonavi_minimap_gaodedt2_notify",
+          "name": "高德地图营销推送",
+          "packageName": "com.autonavi.minimap",
+          "channelId": "gaodedt2_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_baidu_netdisk_baiduwp_notify",
+          "name": "百度网盘营销推送",
+          "packageName": "com.baidu.netdisk",
+          "channelId": "baiduwp_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_baidu_netdisk_baiduwp2_notify",
+          "name": "百度网盘营销推送",
+          "packageName": "com.baidu.netdisk",
+          "channelId": "baiduwp2_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_baidu_netdisk_QM_CHANNEL_ID",
+          "name": "百度网盘营销推送",
+          "packageName": "com.baidu.netdisk",
+          "channelId": "QM_CHANNEL_ID",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_baidu_searchbox_push_channel",
+          "name": "百度搜索营销推送",
+          "packageName": "com.baidu.searchbox",
+          "channelId": "push_channel",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_baidu_searchbox_com_baidu_nadcore_notification_channel",
+          "name": "百度搜索营销推送",
+          "packageName": "com.baidu.searchbox",
+          "channelId": "com.baidu.nadcore.notification.channel",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_quark_browser_PUSH",
+          "name": "夸克浏览器营销推送",
+          "packageName": "com.quark.browser",
+          "channelId": "PUSH",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_quark_browser_kuake1_notify",
+          "name": "夸克浏览器营销推送",
+          "packageName": "com.quark.browser",
+          "channelId": "kuake1_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_quark_browser_kuake2_notify",
+          "name": "夸克浏览器营销推送",
+          "packageName": "com.quark.browser",
+          "channelId": "kuake2_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_realtech_xiaocan_MARKETING",
+          "name": "小蚕惠生活营销推送",
+          "packageName": "com.realtech.xiaocan",
+          "channelId": "MARKETING",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_realtech_xiaocan_SUBSCRIPTION",
+          "name": "小蚕惠生活营销推送",
+          "packageName": "com.realtech.xiaocan",
+          "channelId": "SUBSCRIPTION",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_sankuai_meituan_oppo_Low_Subscription",
+          "name": "美团营销推送",
+          "packageName": "com.sankuai.meituan",
+          "channelId": "oppo_Low_Subscription",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_sankuai_meituan_channel_mt_free_novel_audio",
+          "name": "美团营销推送",
+          "packageName": "com.sankuai.meituan",
+          "channelId": "channel_mt_free_novel_audio",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_jingdong_app_mall_identifier_jingdong1",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "identifier_jingdong1",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_jingdong_app_mall_identifier_jingdong2",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "identifier_jingdong2",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_jingdong_app_mall_identifier_jingdong3",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "identifier_jingdong3",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_jingdong_app_mall_618",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "618",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_jingdong_app_mall_6181",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "6181",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_jingdong_app_mall_com_jd_lib_icssdk",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "com.jd.lib.icssdk",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_ctrip_android_view_ctrip_public_channel",
+          "name": "携程旅行营销推送",
+          "packageName": "ctrip.android.view",
+          "channelId": "ctrip_public_channel",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_tv_danmaku_bili_bili_push_001",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_001",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_tv_danmaku_bili_bili_push_002",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_002",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_tv_danmaku_bili_bili_push_003",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_003",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_tv_danmaku_bili_bili_push_004",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_004",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_tv_danmaku_bili_bili_push_005",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_005",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [
+            "红包",
+            "闪购",
+            "卡包"
+          ],
+          "id": "preset_smart_alipay_kw",
+          "name": "支付宝营销推送",
+          "packageName": "com.eg.android.AlipayGphone",
+          "priority": 90,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_xingin_xhs_identifier_xiaohongshu",
+          "name": "小红书标识推送",
+          "packageName": "com.xingin.xhs",
+          "channelId": "identifier_xiaohongshu",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_xingin_xhs_identifier_xiaohongshu2",
+          "name": "小红书标识推送",
+          "packageName": "com.xingin.xhs",
+          "channelId": "identifier_xiaohongshu2",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_ss_android_ugc_aweme_identifier_douyin",
+          "name": "抖音短视频标识推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "identifier_douyin",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_com_ss_android_ugc_aweme_identifier_douyin2",
+          "name": "抖音短视频标识推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "identifier_douyin2",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_smart_tv_danmaku_bili_identifier_bilibili",
+          "name": "哔哩哔哩标识推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "identifier_bilibili",
+          "priority": 85,
+          "action": "SILENCE"
         }
       ]
     },
@@ -211,9 +594,39 @@
             "别错过",
             "活动开始",
             "手慢无",
-            "仅剩"
+            "仅剩",
+            "今日热点",
+            "热点订阅",
+            "热榜",
+            "快讯",
+            "日报",
+            "资讯"
           ],
           "priority": 70,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_std_xiaoheihe",
+          "name": "小黑盒资讯推送",
+          "packageName": "com.max.xiaoheihe",
+          "keywords": [
+            "热点",
+            "资讯",
+            "订阅",
+            "新闻",
+            "公告",
+            "攻略"
+          ],
+          "priority": 110,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_std_xiaoheihe_news_channel",
+          "name": "小黑盒新闻资讯渠道",
+          "packageName": "com.max.xiaoheihe",
+          "channelId": "109361",
+          "keywords": [],
+          "priority": 111,
           "action": "SILENCE"
         },
         {
@@ -344,6 +757,367 @@
           "channelId": "spike",
           "priority": 82,
           "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_netease_music",
+          "name": "网易云音乐营销推送",
+          "packageName": "com.netease.cloudmusic",
+          "channelId": "Heytap PUSH",
+          "priority": 88,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_oplus_mild",
+          "name": "OPPO弱提醒分类",
+          "channelId": "push_oplus_category_mild",
+          "priority": 74,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_heytap_push",
+          "name": "OPPO默认推送通道",
+          "channelId": "Heytap PUSH",
+          "priority": 65,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_ss_android_ugc_aweme_playlet_push",
+          "name": "抖音短视频营销推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "playlet_push",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_ss_android_ugc_aweme_SUBSCRIPTION",
+          "name": "抖音短视频营销推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "SUBSCRIPTION",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_taobao_taobao_taobao_notify",
+          "name": "淘宝营销推送",
+          "packageName": "com.taobao.taobao",
+          "channelId": "taobao_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_taobao_taobao_taobao_agoo_channel_id",
+          "name": "淘宝营销推送",
+          "packageName": "com.taobao.taobao",
+          "channelId": "taobao_agoo_channel_id",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_taobao_idlefish_idlefish_push_alive",
+          "name": "闲鱼营销推送",
+          "packageName": "com.taobao.idlefish",
+          "channelId": "idlefish_push_alive",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_autonavi_minimap_gaodedt_notify",
+          "name": "高德地图营销推送",
+          "packageName": "com.autonavi.minimap",
+          "channelId": "gaodedt_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_autonavi_minimap_gaodedt2_notify",
+          "name": "高德地图营销推送",
+          "packageName": "com.autonavi.minimap",
+          "channelId": "gaodedt2_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_baidu_netdisk_baiduwp_notify",
+          "name": "百度网盘营销推送",
+          "packageName": "com.baidu.netdisk",
+          "channelId": "baiduwp_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_baidu_netdisk_baiduwp2_notify",
+          "name": "百度网盘营销推送",
+          "packageName": "com.baidu.netdisk",
+          "channelId": "baiduwp2_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_baidu_netdisk_QM_CHANNEL_ID",
+          "name": "百度网盘营销推送",
+          "packageName": "com.baidu.netdisk",
+          "channelId": "QM_CHANNEL_ID",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_baidu_searchbox_push_channel",
+          "name": "百度搜索营销推送",
+          "packageName": "com.baidu.searchbox",
+          "channelId": "push_channel",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_baidu_searchbox_com_baidu_nadcore_notification_channel",
+          "name": "百度搜索营销推送",
+          "packageName": "com.baidu.searchbox",
+          "channelId": "com.baidu.nadcore.notification.channel",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_quark_browser_PUSH",
+          "name": "夸克浏览器营销推送",
+          "packageName": "com.quark.browser",
+          "channelId": "PUSH",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_quark_browser_kuake1_notify",
+          "name": "夸克浏览器营销推送",
+          "packageName": "com.quark.browser",
+          "channelId": "kuake1_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_quark_browser_kuake2_notify",
+          "name": "夸克浏览器营销推送",
+          "packageName": "com.quark.browser",
+          "channelId": "kuake2_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_realtech_xiaocan_MARKETING",
+          "name": "小蚕惠生活营销推送",
+          "packageName": "com.realtech.xiaocan",
+          "channelId": "MARKETING",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_realtech_xiaocan_SUBSCRIPTION",
+          "name": "小蚕惠生活营销推送",
+          "packageName": "com.realtech.xiaocan",
+          "channelId": "SUBSCRIPTION",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_sankuai_meituan_oppo_Low_Subscription",
+          "name": "美团营销推送",
+          "packageName": "com.sankuai.meituan",
+          "channelId": "oppo_Low_Subscription",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_sankuai_meituan_channel_mt_free_novel_audio",
+          "name": "美团营销推送",
+          "packageName": "com.sankuai.meituan",
+          "channelId": "channel_mt_free_novel_audio",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_jingdong_app_mall_identifier_jingdong1",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "identifier_jingdong1",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_jingdong_app_mall_identifier_jingdong2",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "identifier_jingdong2",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_jingdong_app_mall_identifier_jingdong3",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "identifier_jingdong3",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_jingdong_app_mall_618",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "618",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_jingdong_app_mall_6181",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "6181",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_jingdong_app_mall_com_jd_lib_icssdk",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "com.jd.lib.icssdk",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_ctrip_android_view_ctrip_public_channel",
+          "name": "携程旅行营销推送",
+          "packageName": "ctrip.android.view",
+          "channelId": "ctrip_public_channel",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_tv_danmaku_bili_bili_push_001",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_001",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_tv_danmaku_bili_bili_push_002",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_002",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_tv_danmaku_bili_bili_push_003",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_003",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_tv_danmaku_bili_bili_push_004",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_004",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_tv_danmaku_bili_bili_push_005",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_005",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [
+            "红包",
+            "闪购",
+            "卡包"
+          ],
+          "id": "preset_standard_alipay_kw",
+          "name": "支付宝营销推送",
+          "packageName": "com.eg.android.AlipayGphone",
+          "priority": 90,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_xingin_xhs_identifier_xiaohongshu",
+          "name": "小红书标识推送",
+          "packageName": "com.xingin.xhs",
+          "channelId": "identifier_xiaohongshu",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_xingin_xhs_identifier_xiaohongshu2",
+          "name": "小红书标识推送",
+          "packageName": "com.xingin.xhs",
+          "channelId": "identifier_xiaohongshu2",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_ss_android_ugc_aweme_identifier_douyin",
+          "name": "抖音短视频标识推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "identifier_douyin",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_com_ss_android_ugc_aweme_identifier_douyin2",
+          "name": "抖音短视频标识推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "identifier_douyin2",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_standard_tv_danmaku_bili_identifier_bilibili",
+          "name": "哔哩哔哩标识推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "identifier_bilibili",
+          "priority": 85,
+          "action": "SILENCE"
         }
       ]
     },
@@ -408,9 +1182,25 @@
             "别错过",
             "活动开始",
             "手慢无",
-            "仅剩"
+            "仅剩",
+            "今日热点",
+            "热点订阅",
+            "热榜",
+            "快讯",
+            "日报",
+            "资讯",
+            "为你推荐",
+            "热门推荐"
           ],
           "priority": 70,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_xiaoheihe",
+          "name": "小黑盒资讯推送",
+          "packageName": "com.max.xiaoheihe",
+          "keywords": [],
+          "priority": 110,
           "action": "SILENCE"
         },
         {
@@ -565,6 +1355,367 @@
           "name": "OPPO弱提醒分类",
           "channelId": "push_oplus_category_mild",
           "priority": 65,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_netease_music",
+          "name": "网易云音乐营销推送",
+          "packageName": "com.netease.cloudmusic",
+          "channelId": "Heytap PUSH",
+          "priority": 88,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_heytap_push",
+          "name": "OPPO默认推送通道",
+          "channelId": "Heytap PUSH",
+          "priority": 65,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_silent_push",
+          "name": "OPPO系统静默通道",
+          "channelId": "Silent PUSH",
+          "priority": 60,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_ss_android_ugc_aweme_playlet_push",
+          "name": "抖音短视频营销推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "playlet_push",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_ss_android_ugc_aweme_SUBSCRIPTION",
+          "name": "抖音短视频营销推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "SUBSCRIPTION",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_taobao_taobao_taobao_notify",
+          "name": "淘宝营销推送",
+          "packageName": "com.taobao.taobao",
+          "channelId": "taobao_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_taobao_taobao_taobao_agoo_channel_id",
+          "name": "淘宝营销推送",
+          "packageName": "com.taobao.taobao",
+          "channelId": "taobao_agoo_channel_id",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_taobao_idlefish_idlefish_push_alive",
+          "name": "闲鱼营销推送",
+          "packageName": "com.taobao.idlefish",
+          "channelId": "idlefish_push_alive",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_autonavi_minimap_gaodedt_notify",
+          "name": "高德地图营销推送",
+          "packageName": "com.autonavi.minimap",
+          "channelId": "gaodedt_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_autonavi_minimap_gaodedt2_notify",
+          "name": "高德地图营销推送",
+          "packageName": "com.autonavi.minimap",
+          "channelId": "gaodedt2_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_baidu_netdisk_baiduwp_notify",
+          "name": "百度网盘营销推送",
+          "packageName": "com.baidu.netdisk",
+          "channelId": "baiduwp_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_baidu_netdisk_baiduwp2_notify",
+          "name": "百度网盘营销推送",
+          "packageName": "com.baidu.netdisk",
+          "channelId": "baiduwp2_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_baidu_netdisk_QM_CHANNEL_ID",
+          "name": "百度网盘营销推送",
+          "packageName": "com.baidu.netdisk",
+          "channelId": "QM_CHANNEL_ID",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_baidu_searchbox_push_channel",
+          "name": "百度搜索营销推送",
+          "packageName": "com.baidu.searchbox",
+          "channelId": "push_channel",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_baidu_searchbox_com_baidu_nadcore_notification_channel",
+          "name": "百度搜索营销推送",
+          "packageName": "com.baidu.searchbox",
+          "channelId": "com.baidu.nadcore.notification.channel",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_quark_browser_PUSH",
+          "name": "夸克浏览器营销推送",
+          "packageName": "com.quark.browser",
+          "channelId": "PUSH",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_quark_browser_kuake1_notify",
+          "name": "夸克浏览器营销推送",
+          "packageName": "com.quark.browser",
+          "channelId": "kuake1_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_quark_browser_kuake2_notify",
+          "name": "夸克浏览器营销推送",
+          "packageName": "com.quark.browser",
+          "channelId": "kuake2_notify",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_realtech_xiaocan_MARKETING",
+          "name": "小蚕惠生活营销推送",
+          "packageName": "com.realtech.xiaocan",
+          "channelId": "MARKETING",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_realtech_xiaocan_SUBSCRIPTION",
+          "name": "小蚕惠生活营销推送",
+          "packageName": "com.realtech.xiaocan",
+          "channelId": "SUBSCRIPTION",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_sankuai_meituan_oppo_Low_Subscription",
+          "name": "美团营销推送",
+          "packageName": "com.sankuai.meituan",
+          "channelId": "oppo_Low_Subscription",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_sankuai_meituan_channel_mt_free_novel_audio",
+          "name": "美团营销推送",
+          "packageName": "com.sankuai.meituan",
+          "channelId": "channel_mt_free_novel_audio",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_jingdong_app_mall_identifier_jingdong1",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "identifier_jingdong1",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_jingdong_app_mall_identifier_jingdong2",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "identifier_jingdong2",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_jingdong_app_mall_identifier_jingdong3",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "identifier_jingdong3",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_jingdong_app_mall_618",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "618",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_jingdong_app_mall_6181",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "6181",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_jingdong_app_mall_com_jd_lib_icssdk",
+          "name": "京东营销推送",
+          "packageName": "com.jingdong.app.mall",
+          "channelId": "com.jd.lib.icssdk",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_ctrip_android_view_ctrip_public_channel",
+          "name": "携程旅行营销推送",
+          "packageName": "ctrip.android.view",
+          "channelId": "ctrip_public_channel",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_tv_danmaku_bili_bili_push_001",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_001",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_tv_danmaku_bili_bili_push_002",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_002",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_tv_danmaku_bili_bili_push_003",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_003",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_tv_danmaku_bili_bili_push_004",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_004",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_tv_danmaku_bili_bili_push_005",
+          "name": "哔哩哔哩营销推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "bili_push_005",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [
+            "红包",
+            "闪购",
+            "卡包"
+          ],
+          "id": "preset_strict_alipay_kw",
+          "name": "支付宝营销推送",
+          "packageName": "com.eg.android.AlipayGphone",
+          "priority": 90,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_xingin_xhs_identifier_xiaohongshu",
+          "name": "小红书标识推送",
+          "packageName": "com.xingin.xhs",
+          "channelId": "identifier_xiaohongshu",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_xingin_xhs_identifier_xiaohongshu2",
+          "name": "小红书标识推送",
+          "packageName": "com.xingin.xhs",
+          "channelId": "identifier_xiaohongshu2",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_ss_android_ugc_aweme_identifier_douyin",
+          "name": "抖音短视频标识推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "identifier_douyin",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_com_ss_android_ugc_aweme_identifier_douyin2",
+          "name": "抖音短视频标识推送",
+          "packageName": "com.ss.android.ugc.aweme",
+          "channelId": "identifier_douyin2",
+          "priority": 85,
+          "action": "SILENCE"
+        },
+        {
+          "keywords": [],
+          "id": "preset_strict_tv_danmaku_bili_identifier_bilibili",
+          "name": "哔哩哔哩标识推送",
+          "packageName": "tv.danmaku.bili",
+          "channelId": "identifier_bilibili",
+          "priority": 85,
           "action": "SILENCE"
         }
       ]

@@ -1,71 +1,70 @@
-package com.ltt.gkd.ui.history // 声明包名
+﻿package com.ltt.gkd.ui.history
 
-import androidx.compose.foundation.background // 导入背景修饰符
-import androidx.compose.foundation.layout.Arrangement // 导入排列方向
-import androidx.compose.foundation.layout.Box // 导入 Box
-import androidx.compose.foundation.layout.Column // 导入纵向容器
-import androidx.compose.foundation.layout.Row // 导入横向容器
-import androidx.compose.foundation.layout.Spacer // 导入占位
-import androidx.compose.foundation.layout.fillMaxSize // 导入填满尺寸
-import androidx.compose.foundation.layout.fillMaxWidth // 导入填满宽度
-import androidx.compose.foundation.layout.height // 导入高度
-import androidx.compose.foundation.layout.padding // 导入内边距
-import androidx.compose.foundation.layout.size // 导入尺寸
-import androidx.compose.foundation.layout.width // 导入宽度
-import androidx.compose.foundation.lazy.LazyColumn // 导入懒加载列表
-import androidx.compose.foundation.lazy.items // 导入 items 函数
-import androidx.compose.foundation.shape.RoundedCornerShape // 导入圆角 Shape
-import androidx.compose.material.icons.Icons // 导入图标集合
-import androidx.compose.material.icons.automirrored.filled.ArrowBack // 导入返回箭头
-import androidx.compose.material.icons.filled.DeleteOutline // 导入删除图标
-import androidx.compose.material3.AlertDialog // 导入对话框
-import androidx.compose.material3.ExperimentalMaterial3Api // 导入实验性 API
-import androidx.compose.material3.Icon // 导入图标组件
-import androidx.compose.material3.IconButton // 导入图标按钮
-import androidx.compose.material3.MaterialTheme // 导入主题
-import androidx.compose.material3.Scaffold // 导入骨架
-import androidx.compose.material3.Surface // 导入 Surface 容器
-import androidx.compose.material3.Text // 导入文本
-import androidx.compose.material3.TextButton // 导入文本按钮
-import androidx.compose.material3.TopAppBar // 导入顶部栏
-import androidx.compose.runtime.Composable // 导入 Composable 注解
-import androidx.compose.runtime.collectAsState // 导入 collectAsState
-import androidx.compose.runtime.getValue // 导入 getValue
-import androidx.compose.runtime.mutableStateOf // 导入可变状态
-import androidx.compose.runtime.remember // 导入 remember
-import androidx.compose.runtime.setValue // 导入 setValue
-import androidx.compose.ui.Alignment // 导入对齐
-import androidx.compose.ui.Modifier // 导入修饰符
-import androidx.compose.ui.graphics.Color // 导入颜色
-import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
-import androidx.compose.ui.unit.dp // 导入 dp
-import androidx.compose.ui.unit.sp // 导入 sp
-import com.ltt.gkd.data.history.SkipHistoryStore // 导入跳过历史存储
-import com.ltt.gkd.data.history.SkipRecord // 导入单条跳过记录
-import com.ltt.gkd.ui.chart.WeekTrendChart // 导入共用 7 天趋势柱状图（§10.4 任务⑤提取共用）
-import com.ltt.gkd.ui.theme.AccentAmber // 导入强调琥珀色（亮色）
-import com.ltt.gkd.ui.theme.AccentBlue // 导入强调蓝色（亮色）
-import com.ltt.gkd.ui.theme.AccentOrange // 导入强调橙色（亮色）
-import com.ltt.gkd.ui.theme.AccentPurple // 导入强调紫色（亮色）
-import com.ltt.gkd.ui.theme.BlueBadgeBg // 导入蓝色徽章背景（亮色）
-import com.ltt.gkd.ui.theme.OrangeBadgeBg // 导入橙色徽章背景（亮色）
-import com.ltt.gkd.ui.theme.PurpleBadgeBg // 导入紫色徽章背景（亮色）
-import com.ltt.gkd.ui.theme.AmberBadgeBg // 导入琥珀色徽章背景（亮色）
-import com.ltt.gkd.ui.theme.DarkBlueBadgeBg // 导入深色蓝色徽章背景
-import com.ltt.gkd.ui.theme.DarkOrangeBadgeBg // 导入深色橙色徽章背景
-import com.ltt.gkd.ui.theme.DarkPurpleBadgeBg // 导入深色紫色徽章背景
-import com.ltt.gkd.ui.theme.DarkAmberBadgeBg // 导入深色琥珀色徽章背景
-import com.ltt.gkd.ui.theme.DarkAccentBlue // 导入深色模式蓝色前景
-import com.ltt.gkd.ui.theme.DarkAccentOrange // 导入深色模式橙色前景
-import com.ltt.gkd.ui.theme.DarkAccentPurple // 导入深色模式紫色前景
-import com.ltt.gkd.ui.theme.DarkAccentAmber // 导入深色模式琥珀色前景
-import androidx.compose.foundation.isSystemInDarkTheme // 导入深色主题判断函数
-import com.ltt.gkd.util.launchSafe // 导入安全启动协程
-import kotlinx.coroutines.flow.Flow // 导入 Flow
-import java.text.SimpleDateFormat // 导入日期格式化
-import java.util.Date // 导入日期类
-import java.util.Locale // 导入区域设置
-import kotlin.math.abs // 导入绝对值函数
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ltt.gkd.data.history.SkipHistoryStore
+import com.ltt.gkd.data.history.SkipRecord
+import com.ltt.gkd.ui.chart.WeekTrendChart
+import com.ltt.gkd.ui.theme.AccentAmber
+import com.ltt.gkd.ui.theme.AccentBlue
+import com.ltt.gkd.ui.theme.AccentOrange
+import com.ltt.gkd.ui.theme.AccentPurple
+import com.ltt.gkd.ui.theme.BlueBadgeBg
+import com.ltt.gkd.ui.theme.OrangeBadgeBg
+import com.ltt.gkd.ui.theme.PurpleBadgeBg
+import com.ltt.gkd.ui.theme.AmberBadgeBg
+import com.ltt.gkd.ui.theme.DarkBlueBadgeBg
+import com.ltt.gkd.ui.theme.DarkOrangeBadgeBg
+import com.ltt.gkd.ui.theme.DarkPurpleBadgeBg
+import com.ltt.gkd.ui.theme.DarkAmberBadgeBg
+import com.ltt.gkd.ui.theme.DarkAccentBlue
+import com.ltt.gkd.ui.theme.DarkAccentOrange
+import com.ltt.gkd.ui.theme.DarkAccentPurple
+import com.ltt.gkd.ui.theme.DarkAccentAmber
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.ltt.gkd.util.launchSafe
+import kotlinx.coroutines.flow.Flow
+import com.ltt.gkd.util.formatNumber
+import com.ltt.gkd.util.relativeTime
+import kotlin.math.abs
 
 /**
  * 跳过记录页（UI v5 ②）。
@@ -95,16 +94,16 @@ fun HistoryScreen( // 跳过记录主组件
     if (showClearDialog) { // 显示清空对话框
         AlertDialog( // 对话框
             onDismissRequest = { showClearDialog = false }, // 关闭即清空状态
-            title = { Text("清空跳过记录") }, // 标题
+            title = { Text("清空跳过记录") },
             text = { Text("将清空全部历史记录（累计跳过次数不变），确定继续吗？") }, // 内容
             confirmButton = { // 确认按钮
                 TextButton(onClick = { // 点击清空
                     history.clear() // 清空记录
                     showClearDialog = false // 关闭对话框
-                }) { Text("清空") } // 文案
+                }) { Text("清空") }
             },
             dismissButton = { // 取消按钮
-                TextButton(onClick = { showClearDialog = false }) { Text("取消") } // 关闭
+                TextButton(onClick = { showClearDialog = false }) { Text("取消") }
             }
         )
     }
@@ -112,7 +111,7 @@ fun HistoryScreen( // 跳过记录主组件
     Scaffold( // 骨架
         topBar = { // 顶部栏
             TopAppBar( // 顶部应用栏
-                title = { Text("跳过记录") }, // 标题
+                title = { Text("跳过记录") },
                 navigationIcon = { // 返回按钮
                     IconButton(onClick = onBack) { // 点击触发返回
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") // 返回箭头
@@ -141,9 +140,9 @@ fun HistoryScreen( // 跳过记录主组件
                     color = MaterialTheme.colorScheme.primary // 主色
                 )
                 Text( // 累计跳过标签
-                    "累计跳过", // 文案
-                    fontSize = 12.sp, // 字号
-                    color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                    "累计跳过",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row( // 时段统计行
                     Modifier.padding(top = 14.dp).fillMaxWidth(), // 上间距，占满
@@ -157,7 +156,7 @@ fun HistoryScreen( // 跳过记录主组件
                 }
             }
 
-            Spacer(Modifier.height(12.dp)) // 间距
+            Spacer(Modifier.height(12.dp))
 
             // ---- 7 天趋势柱状图 ----
             if (records.isNotEmpty()) { // 有记录才显示图表
@@ -166,19 +165,19 @@ fun HistoryScreen( // 跳过记录主组件
             }
 
             Text( // 列表标题
-                "最近跳过", // 文案
-                fontSize = 11.sp, // 字号
+                "最近跳过",
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold, // 半粗体
-                color = MaterialTheme.colorScheme.onSurfaceVariant, // 次要色
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, bottom = 4.dp) // 左右间距
             )
 
             if (records.isEmpty()) { // 无记录
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { // 居中容器
                     Text( // 空态提示
-                        "还没有跳过记录\n开启服务后自动记录", // 文案
-                        color = MaterialTheme.colorScheme.outline, // 描边色
-                        fontSize = 13.sp // 字号
+                        "还没有跳过记录\n开启服务后自动记录",
+                        color = MaterialTheme.colorScheme.outline,
+                        fontSize = 13.sp
                     )
                 }
             } else { // 有记录
@@ -204,13 +203,13 @@ fun HistoryScreen( // 跳过记录主组件
 @Composable // 标记为 Composable
 private fun PeriodStat(num: Int, label: String) { // 时段统计项
     Column( // 纵向容器
-        modifier = Modifier.padding(horizontal = 20.dp), // 水平间距
+        modifier = Modifier.padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally // 居中
     ) {
         Text( // 数量
             num.toString(), // 转字符串
-            fontSize = 18.sp, // 字号
-            fontWeight = FontWeight.Bold, // 加粗
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface // 主文字色
         )
         Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) // 标签
@@ -245,13 +244,13 @@ private fun HistoryItem(rec: SkipRecord) { // 单条记录卡片
     }
     Row( // 横向卡片
         Modifier
-            .fillMaxWidth() // 占满宽度
+            .fillMaxWidth()
             .background( // 背景
                 MaterialTheme.colorScheme.surface, // surface 色
-                RoundedCornerShape(12.dp) // 圆角
+                RoundedCornerShape(12.dp)
             )
-            .padding(10.dp), // 内边距
-        verticalAlignment = Alignment.CenterVertically // 垂直居中
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         // 应用色块首字
         Box( // 应用色块
@@ -261,34 +260,34 @@ private fun HistoryItem(rec: SkipRecord) { // 单条记录卡片
             Text( // 首字符
                 rec.appName.take(1), // 取第一个字
                 color = Color.White, // 白色
-                fontSize = 13.sp, // 字号
-                fontWeight = FontWeight.Bold // 加粗
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
             )
         }
-        Spacer(Modifier.width(10.dp)) // 间距
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) { // 中间信息列
             Row(verticalAlignment = Alignment.CenterVertically) { // 应用名行
                 Text(rec.appName, fontSize = 13.sp, fontWeight = FontWeight.Medium) // 应用名
-                Spacer(Modifier.width(4.dp)) // 间距
+                Spacer(Modifier.width(4.dp))
                 Text( // 场景徽章
-                    badgeText, // 文案
+                    badgeText,
                     fontSize = 9.sp, // 极小字号
-                    color = badgeFg, // 前景色
+                    color = badgeFg,
                     modifier = Modifier // 修饰符链
                         .background(badgeBg, RoundedCornerShape(6.dp)) // 圆角背景
-                        .padding(horizontal = 6.dp, vertical = 2.dp) // 内边距
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
             Text( // 操作描述
                 buildActionDesc(rec), // 描述
-                fontSize = 11.sp, // 字号
-                color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Text( // 相对时间
             relativeTime(rec.timestamp), // 相对时间文案
-            fontSize = 10.sp, // 字号
-            color = MaterialTheme.colorScheme.outline // 描边色
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.outline
         )
     }
 }
@@ -316,24 +315,4 @@ private fun appColor(pkg: String): Color { // 按包名取色
     val idx = abs(pkg.hashCode()) % palette.size // 哈希取模
     return palette[idx] // 返回对应颜色
 }
-
-/**
- * 将时间戳格式化为相对时间文案（刚刚 / N分钟前 / N小时前 / MM-dd）。
- *
- * @param ts 事件时间戳（毫秒）。
- * @return 适合在列表右侧显示的简短时间文案。
- */
-private fun relativeTime(ts: Long): String { // 相对时间格式化
-    val diff = System.currentTimeMillis() - ts // 计算时间差
-    return when { // 按差值分支
-        diff < 60_000 -> "刚刚"                                          // 1 分钟内
-        diff < 3_600_000 -> "${diff / 60_000}分钟前"                     // 1 小时内
-        diff < 86_400_000 -> "${diff / 3_600_000}小时前"                 // 1 天内
-        else -> SimpleDateFormat("MM-dd", Locale.US).format(Date(ts))   // 超过 1 天显示月-日
-    }
-}
-
-/** 数字千分位格式化：1247 -> "1,247"。 */
-private fun formatNumber(n: Int): String = // 千分位格式化
-    n.toString().reversed().chunked(3).joinToString(",").reversed() // 反转→分块→逗号→再反转
 

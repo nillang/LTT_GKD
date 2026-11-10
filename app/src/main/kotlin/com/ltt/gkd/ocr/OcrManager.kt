@@ -1,28 +1,34 @@
-package com.ltt.gkd.ocr // 包声明：本文件属于 OCR 包 com.ltt.gkd.ocr
+package com.ltt.gkd.ocr
 
-import android.accessibilityservice.AccessibilityService // 导入 AccessibilityService，作为 service 字段类型
-import android.graphics.Bitmap // 导入 Bitmap，图像处理
-import android.graphics.Point // 导入 Point，返回命中坐标
-import android.hardware.HardwareBuffer // 导入 HardwareBuffer，截图底层资源
-import android.os.Build // 导入 Build，判断 SDK 版本
-import android.view.Display // 导入 Display，指定主屏
-import com.google.mlkit.vision.common.InputImage // 导入 InputImage，MLKit 输入图像
-import com.google.mlkit.vision.text.Text // 导入 Text，识别结果
-import com.google.mlkit.vision.text.TextRecognition // 导入 TextRecognition，文本识别入口
-import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions // 导入中文识别器选项
-import com.ltt.gkd.gesture.GestureSimulator // 导入 GestureSimulator，OCR 命中后点击
-import com.ltt.gkd.data.rule.MatchTarget // 导入 MatchTarget，匹配目标配置
-import com.ltt.gkd.data.rule.MatchType // 导入 MatchType，匹配类型
-import com.ltt.gkd.data.rule.Rule // 导入 Rule，规则数据类
-import com.ltt.gkd.util.Logger // 导入 Logger，日志
-import com.ltt.gkd.util.NodeUtils // 导入 NodeUtils，安全回收无障碍节点（点击前核对前台用）
-import com.ltt.gkd.util.PatternUtils // 导入 PatternUtils，正则编译
-import kotlinx.coroutines.suspendCancellableCoroutine // 导入 suspendCancellableCoroutine，回调转挂起
-import kotlinx.coroutines.tasks.await // 导入 await，Task 转挂起
-import kotlinx.coroutines.withTimeoutOrNull // 导入 withTimeoutOrNull，截图/识别超时上限（§5.38 A1）
-import kotlin.coroutines.resume // 导入 resume，恢复协程
-import java.util.concurrent.ConcurrentHashMap // 导入 ConcurrentHashMap，按包名节流的时间戳表
-import java.util.concurrent.atomic.AtomicBoolean // 导入 AtomicBoolean，OCR in-flight 去重标志
+import android.annotation.SuppressLint
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.graphics.Point
+import android.hardware.HardwareBuffer
+import android.os.Build
+import android.view.Display
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.ltt.gkd.gesture.GestureSimulator
+import com.ltt.gkd.data.rule.MatchTarget
+import com.ltt.gkd.data.rule.MatchType
+import com.ltt.gkd.data.rule.Rule
+import com.ltt.gkd.util.Logger
+import com.ltt.gkd.util.PrivacyRedaction
+import com.ltt.gkd.util.NodeUtils
+import com.ltt.gkd.util.PatternUtils
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 /**
  * OCR 兜底单次尝试结果（供调用方区分"压根没尝试"与"真实尝试后未命中"）。
@@ -41,13 +47,23 @@ sealed class OcrAttempt { // OCR 尝试结果密封类
     /**
      * 真正执行了截图+识别（已通过节流与 in-flight 两道闸）。
      * @param hit 命中并已点击的规则；未命中为 null
-     * @param recognizedSample 识别文本样本（未命中时用于日志排查：区分"没广告（识别出首页内容）"
-     *                          与"有广告但无'跳过'文字（识别出倒计时角标等）"）；命中或识别为空时为 null
+     * @param recognizedSample 识别文本**摘要**（长度+哈希，不含原文）；命中或识别为空时为 null
      */
     data class Executed( // 真实执行结果
         val hit: Rule?, // 命中的规则，未命中为 null
-        val recognizedSample: String? // 识别文本样本（排查用），无则为 null
+        val recognizedSample: String? // 识别文本摘要（排查用，不含原文）
     ) : OcrAttempt() // 实现密封类
+}
+
+/**
+ * 截图结果：把失败原因带回调用方与日志。
+ *
+ * 旧实现只返回 null，日志误写成"可能 Android <11"，在 Android 16 的
+ * 超时路径上会误导排查。现在区分 unsupported_sdk / timeout / callback_error / oom。
+ */
+sealed class CaptureOutcome {
+    data class Success(val bitmap: Bitmap) : CaptureOutcome()
+    data class Failure(val reason: String, val code: Int? = null) : CaptureOutcome()
 }
 
 /**
@@ -83,6 +99,17 @@ class OcrManager(
     private val cornerHeightRatio = 0.35f // 角部高度占全屏高比例
     // in-flight 去重：一次 OCR（截图+识别）未结束时跳过新请求，杜绝重叠 takeScreenshot
     private val inFlight = AtomicBoolean(false) // 是否有 OCR 正在进行
+    // 每次开屏只做一次全屏识别：角部失败后不再反复全屏，显著降低 OCR 次数与耗电
+    private val fullScreenDone = AtomicBoolean(false) // 本次打开是否已做过全屏识别
+    private val triggerCount = AtomicInteger(0) // OCR 触发次数（含角部路径）
+    private val fullScreenCount = AtomicInteger(0) // 全屏识别次数
+    private val hitCount = AtomicInteger(0) // 命中次数
+    private val unsupportedLogged = AtomicBoolean(false) // 低版本不支持截图只提示一次
+
+    /** OCR 运行计数快照（服务启动以来累计），供日志/诊断包与真机复验对比。 */
+    data class Stats(val triggers: Int, val fullScreens: Int, val hits: Int)
+
+    fun stats(): Stats = Stats(triggerCount.get(), fullScreenCount.get(), hitCount.get())
 
     /**
      * 对候选 OCR 规则尝试匹配+点击。
@@ -96,9 +123,15 @@ class OcrManager(
      * @param rules 待尝试的 OCR 规则列表
      * @param pkg 当前前台包名（用于日志）
      * @param coldLaunch 是否冷启动（§5.38 B2）：冷启动保持 2s 节流命中优先；热启动拉长到 4s 省电，窗口内仍至少一次兜底
+     * @param allowFullScreen 是否允许回退全屏识别（由开屏窗口预判决定，避免首页误触发全屏 OCR）
      * @return 本次尝试结果（见 [OcrAttempt]）
      */
-    suspend fun matchAndClick(rules: List<Rule>, pkg: String, coldLaunch: Boolean = true): OcrAttempt { // 入口：匹配+点击
+    suspend fun matchAndClick(
+        rules: List<Rule>,
+        pkg: String,
+        coldLaunch: Boolean = true,
+        allowFullScreen: Boolean = true
+    ): OcrAttempt { // 入口：匹配+点击
         if (rules.isEmpty()) return OcrAttempt.Throttled // 无规则直接返回（未尝试）
         val now = System.currentTimeMillis() // 当前时间
         // 按包名节流：同一应用距上次 OCR 不足间隔则跳过，避免高频截图耗电；间隔随冷/热启动自适应（§5.38 B2）
@@ -113,11 +146,27 @@ class OcrManager(
             return OcrAttempt.Throttled // 未尝试，调用方保持原状态
         }
         lastOcrTimeByPkg[pkg] = now // 记录本次 OCR 时间（按包名）
+        triggerCount.incrementAndGet() // 计数：一次真实 OCR 触发
+        Logger.event(Logger.Level.I, "ocr_trigger", "pkg" to pkg, "cold" to coldLaunch, "allow_full" to allowFullScreen) // 结构化事件
         try { // 保证无论成功/失败/取消都释放 in-flight 标志
-            val bitmap = captureScreen() ?: run { // 截图，失败时
-                Logger.w("截图失败（可能 Android <11 不支持无障碍截图）") // 打 warn 日志
-                return OcrAttempt.Executed(hit = null, recognizedSample = null) // 已真实尝试（过了两道闸），未命中
+            val capture = captureScreen() // 截图
+            if (capture is CaptureOutcome.Failure) { // 截图失败：带原因码，不再误诊为 Android <11
+                when (capture.reason) { // 按原因分级
+                    "unsupported_sdk" -> if (unsupportedLogged.compareAndSet(false, true)) {
+                        Logger.w("截图不可用：${capture.reason}（设备低于 Android 11）")
+                    } // 低版本只提示一次
+                    "timeout" -> Logger.w("截图失败：等待系统回调超时（${screenshotTimeoutMs}ms）")
+                    else -> Logger.event(
+                        Logger.Level.W,
+                        "ocr_capture_failed",
+                        "reason" to capture.reason,
+                        "code" to capture.code,
+                        "pkg" to pkg
+                    ) // 结构化记录真实原因码
+                }
+                return OcrAttempt.Executed(hit = null, recognizedSample = null) // 已真实尝试，未命中
             }
+            val bitmap = (capture as CaptureOutcome.Success).bitmap // 成功截图
             try { // 保证全屏 bitmap 在 finally 中被统一回收
                 // ---------- §5.39 B1：两级识别（角部优先 → 全屏回退） ----------
                 // 第一级：裁右上角小图识别（跳过按钮最常见位置；小图识别快、文字占比大、干扰少）
@@ -127,6 +176,8 @@ class OcrManager(
                     try { // 保证角部小图被回收
                         val cornerText = try { // 识别角部小图，捕获异常
                             recognizeText(corner) // MLKit 识别
+                        } catch (e: CancellationException) { // 协程取消
+                            throw e // 取消不是识别失败，继续上抛
                         } catch (e: Exception) { // 出现异常
                             Logger.w("OCR 角部识别失败", e) // 打 warn 日志
                             null // 标记为 null
@@ -142,27 +193,41 @@ class OcrManager(
                         if (!corner.isRecycled) corner.recycle() // 回收角部小图
                     }
                 }
-                // 第二级：角部未命中 → 回退全屏识别（原路径）
-                var fullText: Text? = null // 全屏识别结果（用于样本日志）
-                if (hit == null) { // 角部未命中才做全屏
+                // 第二级：角部未命中 → 回退全屏识别（每次打开最多一次，并降采样降低 ML 开销）
+                var fullText: Text? = null // 全屏识别结果（用于样本摘要）
+                if (hit == null && allowFullScreen && fullScreenDone.compareAndSet(false, true)) { // 本次打开首次且允许全屏
                     if (corner != null) Logger.d("OCR 角部未命中，回退全屏识别") // 记录回退
-                    fullText = try { // 识别全屏，捕获异常
-                        recognizeText(bitmap) // MLKit 识别
-                    } catch (e: Exception) { // 出现异常
-                        Logger.w("OCR 识别失败", e) // 打 warn 日志
-                        null // 标记为 null
+                    fullScreenCount.incrementAndGet() // 计数：全屏识别
+                    val scaled = scaleForOcr(bitmap) // 按最大宽度降采样
+                    try { // 保证缩略图回收
+                        fullText = try { // 识别全屏，捕获异常
+                            recognizeText(scaled.bitmap) // MLKit 识别
+                        } catch (e: CancellationException) { // 协程取消
+                            throw e // 取消不是识别失败，继续上抛
+                        } catch (e: Exception) { // 出现异常
+                            Logger.w("OCR 识别失败", e) // 打 warn 日志
+                            null // 标记为 null
+                        }
+                        // 缩略图坐标需按缩放比例还原为屏幕坐标
+                        hit = fullText?.let { firstHit(it, rules) }?.let { (rule, p) ->
+                            rule to Point(
+                                (p.x / scaled.scale).roundToInt(),
+                                (p.y / scaled.scale).roundToInt()
+                            )
+                        }
+                    } finally {
+                        if (scaled.owned && !scaled.bitmap.isRecycled) scaled.bitmap.recycle() // 只回收自建缩略图
                     }
-                    hit = fullText?.let { firstHit(it, rules) } // 在全屏文字中找关键词
+                } else if (hit == null && allowFullScreen) {
+                    Logger.d("OCR 本次打开已做过全屏识别，跳过重复全屏") // 一次打开只全屏一次
                 }
                 if (hit == null) { // 两级均未命中
-                    // 识别成功但所有规则未命中：打印识别文本样本（消除"识别了但没命中"的观测盲区，
-                    // 用于事后区分"没广告（识别出首页内容）"与"有广告但无'跳过'文字（纯图/倒计时角标）"）。
-                    // 样本截断 120 字符并压平换行；日志仅存本机私有目录（不上传），隐私风险可控。
-                    val sample = fullText?.text?.replace('\n', ' ')?.take(120) // 识别文本摘要（仅全屏路径有样本）
-                    if (sample != null) Logger.d("OCR 未命中($pkg)，识别文本样本: $sample") // 记录识别样本日志
+                    val sample = PrivacyRedaction.summary(fullText?.text) // 只记长度+哈希，不落识别原文
+                    Logger.event(Logger.Level.D, "ocr_miss", "pkg" to pkg, "text" to sample) // 结构化未命中事件
                     return OcrAttempt.Executed(hit = null, recognizedSample = sample) // 真实执行后未命中
                 }
-                val (hitRule, point) = hit!! // 解构命中结果（此处 hit 必非空）
+                val found = hit // 上一分支已排除 null，smart cast 为非空；不再使用 !! 避免遗漏路径崩溃
+                val (hitRule, point) = found // 解构命中结果
                 Logger.i("OCR 命中规则 ${hitRule.id} 在 $point") // 记录命中
                 // ---------- §5.39 D1-lite：点击前核对前台窗口仍是目标应用 ----------
                 // 截图/识别耗时可达数百毫秒，期间用户可能已切走应用；
@@ -175,10 +240,14 @@ class OcrManager(
                     return OcrAttempt.Executed(hit = null, recognizedSample = null) // 视为未命中（不点击）
                 }
                 val ok = gesture.tapAt(point.x.toFloat(), point.y.toFloat()) // 在命中坐标点击
-                if (ok) return OcrAttempt.Executed(hit = hitRule, recognizedSample = null) // 点击成功返回命中的规则
-                // 点击失败：保留全屏样本便于排查（角部路径无全屏样本则传 null）
+                if (ok) { // 点击成功
+                    hitCount.incrementAndGet() // 计数：命中
+                    Logger.event(Logger.Level.I, "ocr_hit", "pkg" to pkg, "rule" to hitRule.id) // 结构化命中事件
+                    return OcrAttempt.Executed(hit = hitRule, recognizedSample = null) // 点击成功返回命中的规则
+                }
+                // 点击失败：保留文本摘要便于排查（角部路径无全屏样本则传 null）
                 Logger.w("OCR 命中但点击失败(${hitRule.id})") // 记录点击失败
-                return OcrAttempt.Executed(hit = null, recognizedSample = fullText?.text?.replace('\n', ' ')?.take(120)) // 未命中
+                return OcrAttempt.Executed(hit = null, recognizedSample = PrivacyRedaction.summary(fullText?.text)) // 未命中
             } finally {
                 if (!bitmap.isRecycled) bitmap.recycle() // 统一回收全屏图（两级识别均结束）
             }
@@ -195,12 +264,12 @@ class OcrManager(
      * - 通过 [Bitmap.wrapHardwareBuffer] 包装为硬件 Bitmap，再 copy 出一份软 Bitmap（ARGB_8888）。
      * - 使用完毕后关闭 [HardwareBuffer]（AutoCloseable），避免资源泄漏。
      *
-     * @return 软 Bitmap；API 低于 30 或截图失败返回 null
+     * @return 截图成功返回 [CaptureOutcome.Success]；失败返回带原因码的 [CaptureOutcome.Failure]
      */
-    private suspend fun captureScreen(): Bitmap? { // 内部：截图
-        // Android 11 以下无障碍服务不支持截图
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null // 低版本直接返回 null
-        // §5.38 A1：takeScreenshot 可能不回调（个别 ROM 卡死），加超时上限，避免协程无限挂起
+    @SuppressLint("NewApi") // 首行已做 SDK_INT < R 的运行时守卫，lint 无法跨越 suspend 提前返回识别
+    private suspend fun captureScreen(): CaptureOutcome { // 内部：截图（返回原因码）
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return CaptureOutcome.Failure("unsupported_sdk") // Android 11 以下不支持
+        var failureCode: Int? = null // 系统回调的错误码
         val result: AccessibilityService.ScreenshotResult? = withTimeoutOrNull(screenshotTimeoutMs) { // 截图超时
             suspendCancellableCoroutine { cont -> // 把异步回调转挂起
                 service.takeScreenshot( // 调用系统截图
@@ -212,32 +281,67 @@ class OcrManager(
                         }
 
                         override fun onFailure(error: Int) { // 失败
-                            Logger.w("takeScreenshot 失败 code=$error") // 打 warn 日志
+                            failureCode = error // 记录系统错误码
                             if (cont.isActive) cont.resume(null) // 协程仍活跃则恢复并返回 null
                         }
                     }
                 )
             }
         }
-        result ?: return null // 结果为 null（超时或失败）直接返回
+        if (result == null) { // 超时或回调失败
+            return if (failureCode != null) {
+                CaptureOutcome.Failure("callback_error", failureCode) // 系统回调明确报错
+            } else {
+                CaptureOutcome.Failure("timeout") // 超时：不带错误码
+            }
+        }
 
         val hardwareBuffer: HardwareBuffer = result.hardwareBuffer // 取底层 HardwareBuffer
         val colorSpace = result.colorSpace // 取颜色空间
-        // 包装为硬件 Bitmap，再 copy 出软 Bitmap 以便脱离 HardwareBuffer 生命周期独立使用
-        val hardwareBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace) // 包装为硬件 Bitmap
-        val copy: Bitmap? = try { // 复制出软 Bitmap
-            hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false) // ARGB_8888 配置，无 mipmap
-        } catch (oom: OutOfMemoryError) { // OOM 异常
-            Logger.w("截图 copy OOM", oom) // 打 warn 日志
-            null // 置空
-        } catch (e: Exception) { // 其他异常
-            Logger.w("截图 copy 失败", e) // 打 warn 日志
-            null // 置空
+        try {
+            val hardwareBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace) // 包装为硬件 Bitmap
+                ?: return CaptureOutcome.Failure("wrap_null") // 包装失败
+            val copy: Bitmap? = try { // 复制出软 Bitmap
+                hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false) // ARGB_8888 配置，无 mipmap
+            } catch (oom: OutOfMemoryError) { // OOM
+                Logger.w("截图 copy OOM", oom) // 打 warn 日志
+                null
+            } catch (e: Exception) { // 其他异常
+                Logger.w("截图 copy 失败", e) // 打 warn 日志
+                null
+            } finally {
+                hardwareBitmap.recycle() // 回收硬件 Bitmap
+            }
+            return if (copy != null) CaptureOutcome.Success(copy) else CaptureOutcome.Failure("copy_failed") // 返回结果
         } finally {
-            hardwareBitmap?.recycle() // 回收硬件 Bitmap
-            hardwareBuffer.close() // HardwareBuffer 必须关闭，否则会泄漏 native 内存
+            hardwareBuffer.close() // HardwareBuffer 必须关闭，否则泄漏 native 内存
         }
-        return copy // 返回软 Bitmap
+    }
+
+    /**
+     * 全屏识别降采样：宽度超过 [maxWidth] 时按比例缩小，坐标用 [ScaledBitmap.scale] 还原。
+     *
+     * 为什么降采样：全屏 1080×2400 原图进入 MLKit 的耗时与内存约为 720 宽的 2.25 倍；
+     * 开屏文字通常字号较大，720 宽仍可识别。
+     */
+    private data class ScaledBitmap(val bitmap: Bitmap, val scale: Float, val owned: Boolean)
+
+    private fun scaleForOcr(full: Bitmap): ScaledBitmap {
+        val maxWidth = 720
+        if (full.width <= maxWidth) return ScaledBitmap(full, 1f, false) // 无需缩放
+        val scale = maxWidth.toFloat() / full.width
+        return try {
+            val bitmap = Bitmap.createScaledBitmap(
+                full,
+                maxWidth,
+                (full.height * scale).roundToInt().coerceAtLeast(1),
+                true
+            )
+            ScaledBitmap(bitmap, scale, true)
+        } catch (e: Exception) {
+            Logger.w("OCR 降采样失败，回退原图", e)
+            ScaledBitmap(full, 1f, false)
+        }
     }
 
     /**
@@ -350,6 +454,7 @@ class OcrManager(
      */
     fun resetThrottle() { // 入口：重置 OCR 节流
         lastOcrTimeByPkg.clear() // 清空所有包名的上次 OCR 时间戳
+        fullScreenDone.set(false) // 新一次打开允许一次全屏识别
     }
 
     /**

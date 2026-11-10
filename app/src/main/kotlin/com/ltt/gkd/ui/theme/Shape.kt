@@ -1,8 +1,8 @@
-package com.ltt.gkd.ui.theme // 声明包名
+package com.ltt.gkd.ui.theme
 
-import androidx.compose.material3.Shapes // 导入 Material3 形状集合
-import androidx.compose.foundation.shape.RoundedCornerShape // 导入圆角形状
-import androidx.compose.ui.unit.dp // 导入 dp 单位
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 
 /**
  * LTT_GKD 圆角定义。

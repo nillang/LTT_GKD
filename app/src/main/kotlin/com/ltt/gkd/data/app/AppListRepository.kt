@@ -1,13 +1,14 @@
-package com.ltt.gkd.data.app  // 声明包名，应用列表仓库所在的包
+package com.ltt.gkd.data.app
 
-import android.content.Context  // 导入 Context 类，用于访问应用上下文
-import android.content.pm.ApplicationInfo  // 导入 ApplicationInfo 类，应用信息
-import android.content.pm.PackageInfo  // 导入 PackageInfo 类，包信息（含版本号）
-import android.content.pm.PackageManager  // 导入 PackageManager 类，用于查询应用
-import android.graphics.drawable.Drawable  // 导入 Drawable 类，用于应用图标
-import com.ltt.gkd.util.Logger  // 导入日志工具类
-import kotlinx.coroutines.Dispatchers  // 导入协程调度器
-import kotlinx.coroutines.withContext  // 导入 withContext，切换协程上下文
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.graphics.drawable.Drawable
+import com.ltt.gkd.util.Logger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 应用列表仓库。
@@ -127,7 +128,11 @@ class AppListRepository(private val context: Context) {  // 应用列表仓库�
             packageName = info.packageName,  // 包名
             label = info.loadLabel(pm).toString(),  // 应用显示名
             versionName = pkgInfo?.versionName,  // 版本名字符串
-            versionCode = pkgInfo?.longVersionCode ?: 0L,  // 版本号，缺失为 0
+            versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo?.longVersionCode ?: 0L  // API 28+ 优先 long 版本号
+            } else {
+                @Suppress("DEPRECATION") (pkgInfo?.versionCode ?: 0).toLong()  // API 26-27 仅 int 版本号
+            },
             isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0,  // 是否系统应用
             isEnabled = info.enabled,  // 是否启用
             sourceDir = info.sourceDir  // APK 路径

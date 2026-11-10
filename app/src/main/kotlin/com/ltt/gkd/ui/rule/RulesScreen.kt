@@ -1,95 +1,96 @@
-package com.ltt.gkd.ui.rule // 声明包名，对应规则界面目录
+﻿package com.ltt.gkd.ui.rule
 
-import android.widget.Toast // 导入 Toast，同步成功/失败提示
-import androidx.compose.foundation.background // 导入背景修饰符
-import androidx.compose.foundation.clickable // 导入点击修饰符
-import androidx.compose.foundation.rememberScrollState // 导入滚动状态（订阅源列表）
-import androidx.compose.foundation.verticalScroll // 导入纵向滚动修饰符（订阅源列表）
-import androidx.compose.foundation.layout.Arrangement // 导入排列方向
-import androidx.compose.foundation.layout.Box // 导入 Box 容器
-import androidx.compose.foundation.layout.Column // 导入纵向容器
-import androidx.compose.foundation.layout.Row // 导入横向容器
-import androidx.compose.foundation.layout.Spacer // 导入占位
-import androidx.compose.foundation.layout.fillMaxSize // 导入填满尺寸
-import androidx.compose.foundation.layout.fillMaxWidth // 导入填满宽度
-import androidx.compose.foundation.layout.height // 导入高度
-import androidx.compose.foundation.layout.heightIn // 导入高度约束（订阅源列表限高）
-import androidx.compose.foundation.layout.padding // 导入内边距
-import androidx.compose.foundation.layout.size // 导入尺寸
-import androidx.compose.foundation.layout.width // 导入宽度
-import androidx.compose.foundation.lazy.LazyColumn // 导入懒加载列表
-import androidx.compose.foundation.lazy.items // 导入 LazyColumn 的 items 函数
-import androidx.compose.foundation.shape.RoundedCornerShape // 导入圆角 Shape
-import androidx.compose.material.icons.Icons // 导入图标集合
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile // 导入文件图标
-import androidx.compose.material.icons.filled.Add // 导入加号图标
-import androidx.compose.material.icons.filled.CloudDownload // 导入云下载图标
-import androidx.compose.material.icons.filled.CloudUpload // 导入云上传图标
-import androidx.compose.material.icons.filled.ContentPaste // 导入粘贴图标（粘贴 JSON 导入）
-import androidx.compose.material.icons.filled.Delete // 导入删除图标
-import androidx.compose.material.icons.filled.Folder // 导入文件夹图标
-import androidx.compose.material.icons.filled.MoreVert // 导入三点菜单图标
-import androidx.compose.material.icons.filled.Person // 导入人物图标（作者展示）
-import androidx.compose.material.icons.filled.Refresh // 导入刷新图标（单源同步）
-import androidx.compose.material.icons.filled.Star // 导入星标图标（已分享标记）
-import androidx.compose.material.icons.filled.Whatshot // 导入火焰图标（热门规则）
-import androidx.compose.material3.AlertDialog // 导入对话框
-import androidx.compose.material3.DropdownMenu // 导入下拉菜单
-import androidx.compose.material3.DropdownMenuItem // 导入下拉菜单项
-import androidx.compose.material3.ExperimentalMaterial3Api // 导入实验性 Material3 API
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 
-import androidx.compose.material3.Icon // 导入图标组件
-import androidx.compose.material3.IconButton // 导入图标按钮
-import androidx.compose.material3.MaterialTheme // 导入主题
-import androidx.compose.material3.OutlinedTextField // 导入描边文本框（粘贴导入用）
-import androidx.compose.material3.OutlinedButton // 导入描边按钮
-import androidx.compose.material3.Scaffold // 导入骨架
-import androidx.compose.material3.Surface // 导入 Surface 容器
-import androidx.compose.material3.Switch // 导入开关组件
-import androidx.compose.material3.Tab // 导入 Tab 项
-import androidx.compose.material3.TabRow // 导入 Tab 容器
-import androidx.compose.material3.Text // 导入文本组件
-import androidx.compose.material3.TextButton // 导入文本按钮（全部同步）
-import androidx.compose.material3.TopAppBar // 导入顶部应用栏
-import androidx.compose.runtime.Composable // 导入 Composable 注解
-import androidx.compose.runtime.LaunchedEffect // 导入一次性副作用
-import androidx.compose.runtime.collectAsState // 导入 Flow 收集为状态
-import androidx.compose.runtime.getValue // 导入 getValue 委托
-import androidx.compose.runtime.mutableStateOf // 导入可变状态
-import androidx.compose.runtime.remember // 导入 remember 保存状态
-import androidx.compose.runtime.rememberCoroutineScope // 导入协程作用域
-import androidx.compose.runtime.setValue // 导入 setValue 委托
-import androidx.compose.ui.Alignment // 导入对齐
-import androidx.compose.ui.Modifier // 导入修饰符
-import androidx.compose.ui.platform.LocalContext // 导入本地上下文，用于显示 Toast
-import androidx.compose.ui.text.font.FontWeight // 导入字体粗细
-import androidx.compose.ui.text.style.TextOverflow // 导入文本溢出省略（订阅源链接）
-import androidx.compose.ui.unit.dp // 导入 dp 单位
-import androidx.compose.ui.unit.sp // 导入 sp 单位
-import com.ltt.gkd.data.prefs.SettingsStore // 导入设置存储
-import com.ltt.gkd.data.rule.Rule // 导入规则数据类
-import com.ltt.gkd.data.rule.RuleGroup // 导入规则合集数据类（内置分组）
-import com.ltt.gkd.data.rule.RuleRepository // 导入规则仓库
-import com.ltt.gkd.data.rule.RuleSource // 导入规则来源枚举
-import com.ltt.gkd.data.subscription.SourceType // 导入订阅源类型枚举
-import com.ltt.gkd.data.subscription.SubscriptionSource // 导入订阅源数据类
-import com.ltt.gkd.data.subscription.SubscriptionStore // 导入订阅源存储
-import com.ltt.gkd.data.subscription.SubscriptionSyncer // 导入订阅同步器
-import com.ltt.gkd.data.subscription.SubscriptionUrls // 导入订阅链接识别工具
-import com.ltt.gkd.ui.theme.AccentPurple // 导入主题强调紫色（亮色）
-import com.ltt.gkd.ui.theme.PurpleBadgeBg // 导入主题紫色徽章背景（亮色）
-import com.ltt.gkd.ui.theme.DarkAccentPurple // 导入深色模式紫色前景
-import com.ltt.gkd.ui.theme.DarkPurpleBadgeBg // 导入深色紫色徽章背景
-import com.ltt.gkd.ui.theme.AccentAmber // 导入主题强调琥珀色（亮色，热门徽章）
-import com.ltt.gkd.ui.theme.AmberBadgeBg // 导入琥珀色徽章背景（亮色）
-import com.ltt.gkd.ui.theme.DarkAccentAmber // 导入深色模式琥珀色前景
-import com.ltt.gkd.ui.theme.DarkAmberBadgeBg // 导入深色琥珀色徽章背景
-import com.ltt.gkd.ui.theme.AccentBlue // 导入主题强调蓝色（亮色，已分享徽章）
-import com.ltt.gkd.ui.theme.BlueBadgeBg // 导入蓝色徽章背景（亮色）
-import com.ltt.gkd.ui.theme.DarkAccentBlue // 导入深色模式蓝色前景
-import com.ltt.gkd.ui.theme.DarkBlueBadgeBg // 导入深色蓝色徽章背景
-import androidx.compose.foundation.isSystemInDarkTheme // 导入深色主题判断函数
-import kotlinx.coroutines.launch // 导入协程启动
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ltt.gkd.data.prefs.SettingsStore
+import com.ltt.gkd.data.rule.Rule
+import com.ltt.gkd.data.rule.RuleGroup
+import com.ltt.gkd.data.rule.RuleRepository
+import com.ltt.gkd.data.rule.RuleSource
+import com.ltt.gkd.data.subscription.SourceType
+import com.ltt.gkd.data.subscription.SubscriptionSource
+import com.ltt.gkd.data.subscription.SubscriptionStore
+import com.ltt.gkd.data.subscription.SubscriptionSyncer
+import com.ltt.gkd.data.subscription.SubscriptionUrls
+import com.ltt.gkd.ui.theme.AccentPurple
+import com.ltt.gkd.ui.theme.PurpleBadgeBg
+import com.ltt.gkd.ui.theme.DarkAccentPurple
+import com.ltt.gkd.ui.theme.DarkPurpleBadgeBg
+import com.ltt.gkd.ui.theme.AccentAmber
+import com.ltt.gkd.ui.theme.AmberBadgeBg
+import com.ltt.gkd.ui.theme.DarkAccentAmber
+import com.ltt.gkd.ui.theme.DarkAmberBadgeBg
+import com.ltt.gkd.ui.theme.AccentBlue
+import com.ltt.gkd.ui.theme.BlueBadgeBg
+import com.ltt.gkd.ui.theme.DarkAccentBlue
+import com.ltt.gkd.ui.theme.DarkBlueBadgeBg
+import androidx.compose.foundation.isSystemInDarkTheme
+import kotlinx.coroutines.launch
 
 /**
  * 规则管理（UI v5 ③）：本地/订阅/内置三 Tab + 卡片开关 + 三点菜单 + FAB。
@@ -117,15 +118,18 @@ fun RulesScreen( // 规则管理主组件
     onExport: () -> Unit, // 导出回调
     onPreviewBuiltIn: (String) -> String? // 预览内置规则回调
 ) {
-    val scope = rememberCoroutineScope() // 协程作用域
+    val scope = rememberCoroutineScope() // 协程作用域（订阅同步等页内操作）
     val context = LocalContext.current // 本地上下文，用于同步结果 Toast 提示
-    val local by repo.localRules.collectAsState() // 本地规则列表
-    val subscribed by repo.subscribedRules.collectAsState() // 订阅规则列表（已安装应用 + 通用兜底）
-    val subscribedInactive by repo.subscribedInactive.collectAsState() // 未安装应用订阅规则列表（折叠展示）
-    val builtIn by repo.builtInRules.collectAsState() // 内置规则列表
-    val builtInGroups by repo.builtInGroups.collectAsState() // 内置规则合集分组（按合集展示）
-    val disabledIds by settings.disabledRuleIds.collectAsState(initial = emptySet()) // 已禁用 ID 集合
-    val sources by subscriptions.sources.collectAsState(initial = emptyList()) // 订阅源列表（多源）
+    val vm = remember(repo, settings, subscriptions) { RulesViewModel(repo, settings, subscriptions) } // R-M10：规则状态/动作
+    DisposableEffect(vm) { onDispose { vm.close() } } // 页面销毁时取消 ViewModel 自建作用域
+    val local by vm.localRules.collectAsState() // 本地规则列表
+    val overrides by vm.overrides.collectAsState() // 被更高优先级来源覆盖的规则 ID
+    val subscribed by vm.subscribedRules.collectAsState() // 订阅规则列表（已安装应用 + 通用兜底）
+    val subscribedInactive by vm.subscribedInactive.collectAsState() // 未安装应用订阅规则列表（折叠展示）
+    val builtIn by vm.builtInRules.collectAsState() // 内置规则列表
+    val builtInGroups by vm.builtInGroups.collectAsState() // 内置规则合集分组（按合集展示）
+    val disabledIds by vm.disabledRuleIds.collectAsState() // 已禁用 ID 集合
+    val sources by vm.sources.collectAsState() // 订阅源列表（多源）
     // 订阅规则的 id -> 使用量映射：本地"已分享"规则据此联动显示社区使用量（同步后生效）
     val subscribedUsageById = remember(subscribed) { subscribed.associate { it.id to it.subscribers } } // id→使用量
     val syncer = remember { SubscriptionSyncer() } // 订阅同步器（无状态，可复用）
@@ -143,12 +147,12 @@ fun RulesScreen( // 规则管理主组件
     var pasteOpen by remember { mutableStateOf(false) } // 粘贴导入对话框展开状态
     var pasteText by remember { mutableStateOf("") } // 粘贴导入的 JSON 文本
 
-    LaunchedEffect(Unit) { repo.reload() } // 首次进入重新加载规则
+    LaunchedEffect(Unit) { vm.reload() } // 首次进入重新加载规则
 
     Scaffold( // 骨架
         topBar = { // 顶部栏
             TopAppBar( // 顶部应用栏
-                title = { Text("规则管理") }, // 标题
+                title = { Text("规则管理") },
                 actions = { // 操作区
                     // 三点菜单：导入/导出规则文件
                     Box { // 包裹菜单与触发按钮
@@ -158,19 +162,19 @@ fun RulesScreen( // 规则管理主组件
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) { // 下拉菜单
                             // 导入：从用户选择的 JSON 文件加载规则到本地
                             DropdownMenuItem( // 导入菜单项
-                                text = { Text("导入规则") }, // 文案
+                                text = { Text("导入规则") },
                                 onClick = { menuOpen = false; onImport() }, // 关闭并触发导入
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null) } // 文件图标
                             )
                             // 粘贴导入：直接粘贴 RuleSet JSON 代码导入（与文件导入同格式）
                             DropdownMenuItem( // 粘贴导入菜单项
-                                text = { Text("粘贴 JSON 导入") }, // 文案
+                                text = { Text("粘贴 JSON 导入") },
                                 onClick = { menuOpen = false; pasteText = ""; pasteOpen = true }, // 关闭菜单并打开粘贴对话框
                                 leadingIcon = { Icon(Icons.Filled.ContentPaste, null) } // 粘贴图标
                             )
                             // 导出：将本地规则打包为 JSON 写入用户选择的文件
                             DropdownMenuItem( // 导出菜单项
-                                text = { Text("导出规则") }, // 文案
+                                text = { Text("导出规则") },
                                 onClick = { menuOpen = false; onExport() }, // 关闭并触发导出
                                 leadingIcon = { Icon(Icons.Filled.CloudUpload, null) } // 上传图标
                             )
@@ -215,7 +219,8 @@ fun RulesScreen( // 规则管理主组件
                     onToggle = { r, on -> scope.launch { settings.setRuleEnabled(r.id, on) } }, // 开关切换
                     onClick = { onEditRule(it.id) }, // 点击编辑
                     onDelete = { deleteTarget = it }, // 删除目标
-                    uploadedUsageById = subscribedUsageById // 已上传本地规则的社区使用量联动
+                    uploadedUsageById = subscribedUsageById, // 已上传本地规则的社区使用量联动
+                    overrides = overrides // 标注被订阅覆盖的本地规则
                 )
                 1 -> Column(Modifier.fillMaxSize()) { // 订阅 Tab：源管理 + 订阅规则列表
                     SubscriptionSourceManager( // 订阅源管理区
@@ -248,22 +253,15 @@ fun RulesScreen( // 规则管理主组件
                                 }
                             }
                         },
-                        onToggleSource = { s, on -> scope.launch { subscriptions.setEnabled(s.id, on) } }, // 启用/禁用源
-                        onDeleteSource = { s -> // 删除源
-                            scope.launch { // 异步执行
-                                subscriptions.delete(s.id) // 删除源记录
-                                repo.subscribedDirFile.listFiles { f -> f.name.startsWith(s.id + "__") } // 该源下载的文件
-                                    ?.forEach { it.delete() } // 逐个删除
-                                repo.reload() // 重新加载合并规则
-                            }
-                        }
+                        onToggleSource = { s, on -> vm.setSourceEnabled(s.id, on) }, // 启用/禁用源
+                        onDeleteSource = { s -> vm.deleteSource(s.id) } // 删除源（源记录+落地文件+重新合并）
                     )
                     Box(Modifier.weight(1f)) { // 订阅规则列表占据剩余空间
                         RuleListContent( // 订阅规则列表
                             rules = subscribed, // 规则
                             disabledIds = disabledIds, // 禁用集合
                             emptyHint = "暂无订阅规则，添加订阅源后自动同步", // 空态提示
-                            onToggle = { r, on -> scope.launch { settings.setRuleEnabled(r.id, on) } }, // 开关切换
+                            onToggle = { r, on -> vm.setRuleEnabled(r.id, on) }, // 开关切换
                             onClick = { onEditRule(it.id) }, // 点击编辑
                             onDelete = null, // 订阅不允许删除
                             showUsage = true, // 展示作者与使用量（来源于 Gist 订阅数）
@@ -279,9 +277,9 @@ fun RulesScreen( // 规则管理主组件
                 2 -> BuiltInContent( // 内置规则列表（按合集分组）
                     groups = builtInGroups, // 内置合集分组
                     disabledIds = disabledIds, // 禁用集合
-                    onToggle = { r, on -> scope.launch { settings.setRuleEnabled(r.id, on) } }, // 单条开关切换
+                    onToggle = { r, on -> vm.setRuleEnabled(r.id, on) }, // 单条开关切换
                     onToggleGroup = { group, on -> // 整个合集一键启用/禁用
-                        scope.launch { settings.setRulesEnabled(group.rules.map { it.id }, on) } // 批量写入
+                        vm.setRulesEnabled(group.rules.map { it.id }, on) // 批量写入
                     },
                     onPreview = { name -> preview = name to onPreviewBuiltIn(name) } // 触发预览
                 )
@@ -293,13 +291,13 @@ fun RulesScreen( // 规则管理主组件
     deleteTarget?.let { rule -> // 待删除规则非空时显示对话框
         AlertDialog( // 对话框
             onDismissRequest = { deleteTarget = null }, // 关闭即清空
-            title = { Text("删除本地规则？") }, // 标题
+            title = { Text("删除本地规则？") },
             text = { Text("${rule.name}\n${rule.id}") }, // 内容显示名称与 ID
             confirmButton = { // 确认按钮
                 OutlinedButton(onClick = { // 点击删除
                     val target = rule // 暂存目标
                     deleteTarget = null // 先清空状态
-                    scope.launch { repo.deleteLocalRule(target.id) } // 异步删除
+                    vm.deleteLocalRule(target.id) // 异步删除（经 ViewModel）
                 }) { Text("删除") } // 按钮文案
             },
             dismissButton = { // 取消按钮
@@ -319,7 +317,7 @@ fun RulesScreen( // 规则管理主组件
                 }
             },
             confirmButton = { // 关闭按钮
-                OutlinedButton(onClick = { preview = null }) { Text("关闭") } // 关闭
+                OutlinedButton(onClick = { preview = null }) { Text("关闭") }
             }
         )
     }
@@ -327,16 +325,16 @@ fun RulesScreen( // 规则管理主组件
     // 粘贴导入弹窗：直接粘贴 RuleSet JSON 代码导入（与文件导入同一格式）
     if (pasteOpen) { // 展开时显示
         AlertDialog( // 对话框
-            onDismissRequest = { pasteOpen = false }, // 关闭
-            title = { Text("粘贴 JSON 导入") }, // 标题
+            onDismissRequest = { pasteOpen = false },
+            title = { Text("粘贴 JSON 导入") },
             text = { // 内容区
                 Column { // 纵向容器
                     Text( // 说明文案
                         "粘贴导出/分享的 RuleSet JSON 内容，与文件导入格式一致。", // 提示
-                        fontSize = 11.sp, // 字号
-                        color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(8.dp)) // 间距
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField( // 多行文本框
                         value = pasteText, // 绑定粘贴文本
                         onValueChange = { pasteText = it }, // 输入回调
@@ -354,7 +352,7 @@ fun RulesScreen( // 规则管理主组件
                         pasteText = "" // 清空文本
                     },
                     enabled = pasteText.isNotBlank() // 非空才可点
-                ) { Text("导入") } // 文案
+                ) { Text("导入") }
             },
             dismissButton = { // 取消按钮
                 OutlinedButton(onClick = { pasteOpen = false }) { Text("取消") } // 关闭对话框
@@ -365,8 +363,8 @@ fun RulesScreen( // 规则管理主组件
     // 添加订阅源弹窗：粘贴 Gist 链接/ID 或任意 RuleSet JSON 链接
     if (addSourceOpen) { // 展开时显示
         AlertDialog( // 对话框
-            onDismissRequest = { addSourceOpen = false }, // 关闭
-            title = { Text("添加订阅源") }, // 标题
+            onDismissRequest = { addSourceOpen = false },
+            title = { Text("添加订阅源") },
             text = { // 内容区
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { // 纵向容器
                     OutlinedTextField( // 名称输入框
@@ -401,7 +399,7 @@ fun RulesScreen( // 规则管理主组件
                         }
                     },
                     enabled = SubscriptionUrls.isValid(addUrl) // 链接合法才可点
-                ) { Text("添加并同步") } // 文案
+                ) { Text("添加并同步") }
             },
             dismissButton = { // 取消按钮
                 OutlinedButton(onClick = { addSourceOpen = false }) { Text("取消") } // 关闭对话框
@@ -433,7 +431,8 @@ private fun RuleListContent( // 规则列表内容
     onDelete: ((Rule) -> Unit)?, // 删除回调，可为空
     showUsage: Boolean = false, // 是否展示社区使用量数据
     usageHeader: String? = null, // 顶部使用量汇总文案
-    uploadedUsageById: Map<String, Int> = emptyMap() // 已分享本地规则的使用量映射
+    uploadedUsageById: Map<String, Int> = emptyMap(), // 已分享本地规则的使用量映射
+    overrides: Map<String, RuleSource> = emptyMap() // 被覆盖规则 ID → 覆盖来源
 ) {
     if (rules.isEmpty()) { // 列表为空
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { // 居中容器
@@ -442,14 +441,14 @@ private fun RuleListContent( // 规则列表内容
         return // 直接返回
     }
     LazyColumn( // 懒加载列表
-        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), // 内边距
+        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp) // 项间距
     ) {
         if (usageHeader != null) { // 有汇总头则作为首项渲染
             item(key = "usage_header") { // 汇总头项
                 Text( // 汇总文案
-                    usageHeader, // 文案
-                    fontSize = 12.sp, // 字号
+                    usageHeader,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold, // 半粗体
                     color = MaterialTheme.colorScheme.primary, // 主色
                     modifier = Modifier.padding(bottom = 2.dp) // 底部间距
@@ -465,7 +464,8 @@ private fun RuleListContent( // 规则列表内容
                 onDelete = onDelete?.let { { it(rule) } }, // 删除回调
                 showUsage = showUsage, // 是否展示使用量
                 // 已分享的本地规则联动社区使用量：仅当 uploaded 为真时取值，否则 null
-                uploadedUsage = if (rule.uploaded) uploadedUsageById[rule.id] else null // 已分享规则的使用量
+                uploadedUsage = if (rule.uploaded) uploadedUsageById[rule.id] else null, // 已分享规则的使用量
+                overriddenBy = overrides[rule.id] // 被订阅规则覆盖时在卡片上标注
             )
         }
     }
@@ -495,7 +495,7 @@ private fun BuiltInContent( // 内置规则内容（按合集分组）
         return // 直接返回
     }
     LazyColumn( // 懒加载列表
-        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), // 内边距
+        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp) // 合集间距
     ) {
         items(groups, key = { it.fileName }) { group -> // 每个合集一项
@@ -504,30 +504,30 @@ private fun BuiltInContent( // 内置规则内容（按合集分组）
             val allOn = enabledCount == total // 是否全部启用
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { // 合集纵向容器
                 Surface( // 合集头部卡片
-                    modifier = Modifier.fillMaxWidth(), // 占满宽度
-                    shape = RoundedCornerShape(12.dp), // 圆角
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant // 头部底色（区别于规则卡片）
                 ) {
                     Row( // 头部横向布局
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), // 内边距
-                        verticalAlignment = Alignment.CenterVertically // 垂直居中
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon( // 合集图标
                             Icons.Filled.Folder, contentDescription = null, // 文件夹图标
                             tint = MaterialTheme.colorScheme.primary, // 主色
                             modifier = Modifier.size(20.dp) // 图标尺寸
                         )
-                        Spacer(Modifier.width(10.dp)) // 间距
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) { // 名称与计数列
                             Text( // 合集名
                                 group.name, // 名称
-                                fontSize = 14.sp, // 字号
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold // 半粗体
                             )
                             Text( // 启用计数
-                                "已启用 $enabledCount / $total 条", // 文案
-                                fontSize = 11.sp, // 字号
-                                color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                                "已启用 $enabledCount / $total 条",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton( // 预览原文按钮
@@ -579,28 +579,29 @@ private fun RuleCard( // 单条规则卡片
     onClick: (() -> Unit)?, // 点击回调，可为空
     onDelete: (() -> Unit)?, // 删除回调，可为空
     showUsage: Boolean = false, // 是否展示社区使用量数据
-    uploadedUsage: Int? = null // 已分享本地规则同步回来的使用量
+    uploadedUsage: Int? = null, // 已分享本地规则同步回来的使用量
+    overriddenBy: RuleSource? = null // 被哪种来源覆盖（null 表示当前生效）
 ) {
     Surface( // 卡片容器
-        modifier = Modifier.fillMaxWidth().then( // 占满宽度
+        modifier = Modifier.fillMaxWidth().then(
             if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier // 可点击则附加
         ),
-        shape = RoundedCornerShape(12.dp), // 圆角
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface // 背景色
     ) {
         Row( // 横向布局
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), // 内边距
-            verticalAlignment = Alignment.CenterVertically // 垂直居中
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) { // 左侧信息列占满
                 Row(verticalAlignment = Alignment.CenterVertically) { // 标题行
                     Text( // 规则名
                         rule.name, // 名称
-                        fontSize = 14.sp, // 字号
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold, // 半粗体
                         modifier = Modifier.weight(1f, fill = false) // 不强制填满
                     )
-                    Spacer(Modifier.width(6.dp)) // 间距
+                    Spacer(Modifier.width(6.dp))
                     // 已分享徽章：本地规则被上传到社区时展示的特殊标记
                     if (rule.uploaded) { // 该本地规则已分享
                         UploadedBadge() // "已分享"徽章
@@ -612,22 +613,26 @@ private fun RuleCard( // 单条规则卡片
                         Spacer(Modifier.width(4.dp)) // 与来源徽章间距
                     }
                     SourceBadge(rule.source) // 来源徽章
+                    if (overriddenBy != null) { // 该规则已被更高优先级来源接管
+                        Spacer(Modifier.width(4.dp)) // 与来源徽章间距
+                        OverriddenBadge(overriddenBy) // "订阅覆盖/本地覆盖"标记
+                    }
                 }
-                Spacer(Modifier.height(4.dp)) // 间距
+                Spacer(Modifier.height(4.dp))
                 Row( // 副信息行
-                    Modifier.fillMaxWidth(), // 占满宽度
-                    horizontalArrangement = Arrangement.spacedBy(10.dp) // 间距
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text( // 包名
                         rule.packageName.ifEmpty { "(通用兜底)" }, // 空包名显示兜底
-                        fontSize = 11.sp, // 字号
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, // 次要色
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f, fill = false) // 不强制填满
                     )
                     Text( // 优先级
                         "优先级：${rule.priority}", // 文案带值
-                        fontSize = 11.sp, // 字号
-                        color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (rule.uploaded) { // 已分享本地规则：展示与订阅同步回来的使用量（Gist 订阅数）
@@ -636,8 +641,8 @@ private fun RuleCard( // 单条规则卡片
                     val emphasis = if (dark) DarkAccentBlue else AccentBlue // 强调蓝（深色适配）
                     Spacer(Modifier.height(4.dp)) // 与上一行间距
                     Row( // 使用量行
-                        verticalAlignment = Alignment.CenterVertically, // 垂直居中
-                        horizontalArrangement = Arrangement.spacedBy(6.dp) // 间距
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon( // 使用量图标
                             Icons.Filled.Whatshot, contentDescription = null, // 无障碍描述留空
@@ -650,7 +655,7 @@ private fun RuleCard( // 单条规则卡片
                                 uploadedUsage > 0 -> "已被 ${formatCount(uploadedUsage)} 人使用 · 感谢分享" // 已被他人使用
                                 else -> "已分享，暂无使用量" // 已同步但使用量为 0
                             },
-                            fontSize = 11.sp, // 字号
+                            fontSize = 11.sp,
                             color = if (hasUsage) emphasis else MaterialTheme.colorScheme.onSurfaceVariant, // 有使用量时蓝色强调
                             maxLines = 1 // 单行
                         )
@@ -659,8 +664,8 @@ private fun RuleCard( // 单条规则卡片
                 if (showUsage) { // 展示社区数据行：作者 + 使用量
                     Spacer(Modifier.height(4.dp)) // 与上一行间距
                     Row( // 作者/使用量行
-                        verticalAlignment = Alignment.CenterVertically, // 垂直居中
-                        horizontalArrangement = Arrangement.spacedBy(6.dp) // 间距
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon( // 作者图标
                             Icons.Filled.Person, contentDescription = null, // 无障碍描述留空
@@ -669,8 +674,8 @@ private fun RuleCard( // 单条规则卡片
                         )
                         Text( // 作者名
                             rule.author.ifEmpty { "匿名" }, // 空作者显示匿名
-                            fontSize = 11.sp, // 字号
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, // 次要色
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, // 单行
                             modifier = Modifier.weight(1f, fill = false) // 不强制填满
                         )
@@ -681,8 +686,8 @@ private fun RuleCard( // 单条规则卡片
                         )
                         Text( // 使用量文案
                             "使用 ${formatCount(rule.subscribers)}", // 格式化后的使用量
-                            fontSize = 11.sp, // 字号
-                            color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -725,12 +730,30 @@ private fun SourceBadge(source: RuleSource) { // 来源徽章
         RuleSource.BUILT_IN -> "内置" // 内置
     }
     Text( // 徽章文本
-        label, // 文案
+        label,
         fontSize = 9.sp, // 极小字号
-        color = fg, // 前景色
+        color = fg,
         modifier = Modifier // 修饰符链
             .background(bg, RoundedCornerShape(8.dp)) // 圆角背景
-            .padding(horizontal = 7.dp, vertical = 2.dp) // 内边距
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    )
+}
+
+/**
+ * 覆盖徽章：提示该规则虽然仍在列表中，但匹配时已被更高优先级来源的同 ID 规则取代。
+ *
+ * @param source 接管该规则的来源。
+ */
+@Composable // 标记为 Composable
+private fun OverriddenBadge(source: RuleSource) { // 覆盖徽章
+    val label = if (source == RuleSource.SUBSCRIBED) "订阅覆盖" else "本地覆盖" // 按来源取文案
+    Text( // 徽章文本
+        label,
+        fontSize = 9.sp, // 极小字号
+        color = MaterialTheme.colorScheme.outline, // 灰色，避免与生效来源混淆
+        modifier = Modifier // 修饰符链
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.10f), RoundedCornerShape(8.dp)) // 浅灰底
+            .padding(horizontal = 6.dp, vertical = 2.dp)
     )
 }
 
@@ -774,21 +797,21 @@ private fun HotBadge() { // 热门徽章
     val bg = if (dark) DarkAmberBadgeBg else AmberBadgeBg // 背景色（深色适配）
     val fg = if (dark) DarkAccentAmber else AccentAmber // 前景色（深色适配）
     Row( // 横向布局
-        verticalAlignment = Alignment.CenterVertically, // 垂直居中
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier // 修饰符链
             .background(bg, RoundedCornerShape(8.dp)) // 圆角背景
-            .padding(horizontal = 6.dp, vertical = 2.dp) // 内边距
+            .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         Icon( // 火焰图标
             Icons.Filled.Whatshot, contentDescription = null, // 无障碍描述留空
-            tint = fg, // 前景色
+            tint = fg,
             modifier = Modifier.size(10.dp) // 图标尺寸
         )
         Spacer(Modifier.width(2.dp)) // 图标与文字间距
         Text( // 徽章文本
-            "热门", // 文案
+            "热门",
             fontSize = 9.sp, // 极小字号
-            color = fg // 前景色
+            color = fg
         )
     }
 }
@@ -805,21 +828,21 @@ private fun UploadedBadge() { // 已分享徽章
     val bg = if (dark) DarkBlueBadgeBg else BlueBadgeBg // 背景色（深色适配）
     val fg = if (dark) DarkAccentBlue else AccentBlue // 前景色（深色适配）
     Row( // 横向布局
-        verticalAlignment = Alignment.CenterVertically, // 垂直居中
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier // 修饰符链
             .background(bg, RoundedCornerShape(8.dp)) // 圆角背景
-            .padding(horizontal = 6.dp, vertical = 2.dp) // 内边距
+            .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         Icon( // 星标图标
             Icons.Filled.Star, contentDescription = null, // 无障碍描述留空
-            tint = fg, // 前景色
+            tint = fg,
             modifier = Modifier.size(10.dp) // 图标尺寸
         )
         Spacer(Modifier.width(2.dp)) // 图标与文字间距
         Text( // 徽章文本
-            "已分享", // 文案
+            "已分享",
             fontSize = 9.sp, // 极小字号
-            color = fg // 前景色
+            color = fg
         )
     }
 }
@@ -848,7 +871,7 @@ private fun SubscriptionSourceManager( // 订阅源管理区
     val busy = syncingAll || syncingId != null // 是否有同步进行中
     Surface( // 卡片容器
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp), // 占满 + 内边距
-        shape = RoundedCornerShape(12.dp), // 圆角
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface // 背景色
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { // 内容列
@@ -858,10 +881,10 @@ private fun SubscriptionSourceManager( // 订阅源管理区
                     tint = MaterialTheme.colorScheme.primary, // 主色
                     modifier = Modifier.size(18.dp) // 尺寸
                 )
-                Spacer(Modifier.width(8.dp)) // 间距
-                Text( // 标题
+                Spacer(Modifier.width(8.dp))
+                Text(
                     "订阅源 (${sources.size})", // 文案带数量
-                    fontSize = 13.sp, // 字号
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold, // 半粗体
                     modifier = Modifier.weight(1f) // 占满剩余
                 )
@@ -873,15 +896,15 @@ private fun SubscriptionSourceManager( // 订阅源管理区
                         androidx.compose.material3.CircularProgressIndicator( // 加载圈
                             modifier = Modifier.size(14.dp), strokeWidth = 2.dp) // 尺寸与线宽
                     } else { // 否则显示文案
-                        Text("全部同步", fontSize = 12.sp) // 文案
+                        Text("全部同步", fontSize = 12.sp)
                     }
                 }
             }
             if (sources.isEmpty()) { // 无源
                 Text( // 引导文案
                     "还没有订阅源，点右下角 + 添加（Gist 链接/ID 或任意 RuleSet JSON 链接）", // 提示
-                    fontSize = 11.sp, // 字号
-                    color = MaterialTheme.colorScheme.outline // 次要色
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.outline
                 )
             } else { // 有源：可滚动列表（限高，避免挤占规则列表空间）
                 Column( // 源列表容器
@@ -892,32 +915,32 @@ private fun SubscriptionSourceManager( // 订阅源管理区
                         Row( // 源行
                             Modifier.fillMaxWidth() // 占满
                                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)) // 背景
-                                .padding(horizontal = 10.dp, vertical = 6.dp), // 内边距
-                            verticalAlignment = Alignment.CenterVertically // 垂直居中
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) { // 文本列
                                 Row(verticalAlignment = Alignment.CenterVertically) { // 名称 + 类型徽章
                                     Text( // 源名称
                                         s.name, // 名称
-                                        fontSize = 13.sp, // 字号
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold, // 半粗体
                                         maxLines = 1, // 单行
                                         modifier = Modifier.weight(1f, fill = false) // 不强制填满
                                     )
-                                    Spacer(Modifier.width(6.dp)) // 间距
+                                    Spacer(Modifier.width(6.dp))
                                     Text( // 类型徽章
                                         if (s.type == SourceType.GIST) "Gist" else "链接", // 类型文案
                                         fontSize = 9.sp, // 极小字号
                                         color = MaterialTheme.colorScheme.primary, // 主色
                                         modifier = Modifier.background( // 圆角背景
                                             MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp)
-                                        ).padding(horizontal = 5.dp, vertical = 1.dp) // 内边距
+                                        ).padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
                                 Text( // 链接
                                     s.url, // URL
-                                    fontSize = 10.sp, // 字号
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, // 次要色
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, // 单行
                                     overflow = TextOverflow.Ellipsis // 省略号
                                 )
@@ -927,7 +950,7 @@ private fun SubscriptionSourceManager( // 订阅源管理区
                                         s.lastSyncAt > 0L -> "已同步 ${s.lastRuleCount} 条规则" // 成功信息
                                         else -> "尚未同步" // 未同步
                                     },
-                                    fontSize = 10.sp, // 字号
+                                    fontSize = 10.sp,
                                     maxLines = 1, // 单行
                                     color = if (s.lastError.isNotEmpty()) MaterialTheme.colorScheme.error // 失败用错误色
                                     else MaterialTheme.colorScheme.onSurfaceVariant // 否则次要色
@@ -991,35 +1014,35 @@ private fun InactiveSubscribedSection( // 未安装应用折叠区
     if (inactive.isEmpty()) return // 无未安装规则则不显示
     Surface( // 折叠卡片容器
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), // 外边距
-        shape = RoundedCornerShape(10.dp), // 圆角
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant // 浅灰底，区分于已安装规则
     ) {
         Column { // 纵向布局
             Row( // 标题行（可点击展开）
                 Modifier.fillMaxWidth().clickable(onClick = onToggleExpanded).padding(horizontal = 12.dp, vertical = 10.dp), // 占满、可点击、内边距
-                verticalAlignment = Alignment.CenterVertically // 垂直居中
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text( // 标题文字
-                    "未安装应用（${inactive.size} 条）", // 文案
-                    fontSize = 12.sp, // 字号
+                    "未安装应用（${inactive.size} 条）",
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium, // 中等粗细
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, // 次要色
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f) // 占满剩余宽度
                 )
                 Text( // 展开箭头
                     if (expanded) "▾" else "▸", // 展开/收起箭头字符
-                    color = MaterialTheme.colorScheme.onSurfaceVariant // 次要色
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (expanded) { // 展开时显示列表
                 inactive.forEach { rule -> // 遍历每条未安装规则
                     Text( // 规则行（只读灰显，不可操作）
                         "${rule.name} · ${rule.packageName}", // 应用名 + 包名
-                        fontSize = 11.sp, // 字号
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, // 次要色（灰显）
                         maxLines = 1, // 单行
                         overflow = TextOverflow.Ellipsis, // 超出省略号
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp) // 内边距
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                     )
                 }
             }

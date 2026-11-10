@@ -1,6 +1,6 @@
-package com.ltt.gkd.notification.data  // 声明包名，通知管理数据层所在的包
+package com.ltt.gkd.notification.data
 
-import com.squareup.moshi.JsonClass  // 导入 Moshi JsonClass 注解，自动生成 JSON 适配器
+import com.squareup.moshi.JsonClass
 
 /**
  * 通知处理动作类型（§10.3 规则模型）。

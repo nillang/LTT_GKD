@@ -61,6 +61,32 @@ class NotificationFilterEngineTest {
     }
 
     @Test
+    fun `小黑盒渠道规则只静默 109361`() {
+        val r = rule("xhh_news", packageName = "com.max.xiaoheihe", channelId = "109361")
+        assertTrue(NotificationFilterEngine.matches(r, incoming(pkg = "com.max.xiaoheihe", channel = "109361", title = "鸣潮")))
+        assertFalse(NotificationFilterEngine.matches(r, incoming(pkg = "com.max.xiaoheihe", channel = "109356", title = "普通消息")))
+        assertFalse(NotificationFilterEngine.matches(r, incoming(pkg = "com.max.xiaoheihe", channel = "109365", title = "普通消息")))
+        assertFalse(NotificationFilterEngine.matches(r, incoming(pkg = "com.max.xiaoheihe", channel = "109363", title = "普通消息")))
+    }
+
+    @Test
+    fun `渠道与关键词同时存在时需同时满足`() {
+        val r = rule("xhh_news_kw", packageName = "com.max.xiaoheihe", channelId = "109361", keywords = listOf("鸣潮"))
+        assertTrue(NotificationFilterEngine.matches(r, incoming(pkg = "com.max.xiaoheihe", channel = "109361", title = "鸣潮 新版本上线")))
+        assertFalse(NotificationFilterEngine.matches(r, incoming(pkg = "com.max.xiaoheihe", channel = "109361", title = "CS2 赛事速递")))
+        assertFalse(NotificationFilterEngine.matches(r, incoming(pkg = "com.max.xiaoheihe", channel = "109365", title = "鸣潮")))
+    }
+
+    @Test
+    fun `小黑盒无关键词标题仍命中渠道规则且优先于应用级规则`() {
+        val appLevel = rule("app_level", packageName = "com.max.xiaoheihe", keywords = listOf("热点", "资讯"), priority = 110)
+        val channel = rule("channel", packageName = "com.max.xiaoheihe", channelId = "109361", priority = 111)
+        val rules = listOf(appLevel, channel)
+        assertEquals("channel", engine.evaluate(rules, incoming(pkg = "com.max.xiaoheihe", channel = "109361", title = "CS2 赛事速递"))?.id)
+        assertNull(engine.evaluate(rules, incoming(pkg = "com.max.xiaoheihe", channel = "109356", title = "普通消息"))) // 无关键词的订阅渠道放行
+    }
+
+    @Test
     fun `规则渠道为空匹配任意渠道`() {
         val r = rule("r1", packageName = "com.taobao.taobao", channelId = "")
         assertTrue(NotificationFilterEngine.matches(r, incoming(channel = "any_channel"))) // 任意渠道命中

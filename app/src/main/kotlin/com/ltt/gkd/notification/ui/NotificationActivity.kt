@@ -1,10 +1,10 @@
-package com.ltt.gkd.notification.ui // 声明包名，通知管理 UI 所在的包
+package com.ltt.gkd.notification.ui
 
-import android.os.Bundle // 导入 Bundle
-import androidx.activity.ComponentActivity // 导入 ComponentActivity
-import androidx.activity.compose.setContent // 导入 setContent
-import com.ltt.gkd.App // 导入 App，取全局单例
-import com.ltt.gkd.ui.theme.LTTGKDTheme // 导入应用主题
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import com.ltt.gkd.App
+import com.ltt.gkd.ui.theme.LTTGKDTheme
 
 /**
  * 过滤详情 Activity（§5.46 由"通知管理"改名）。
