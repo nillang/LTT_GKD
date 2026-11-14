@@ -40,6 +40,9 @@ class SettingsViewModel(
     /** 1px 悬浮窗保活开关（默认关）。 */
     val keepAliveOverlayEnabled: Flow<Boolean> = settings.keepAliveOverlayEnabled
 
+    /** 常驻保活开关（§5.59 P2，默认关）。 */
+    val keepAliveAlways: Flow<Boolean> = settings.keepAliveAlways
+
     /** 设备 ID。 */
     val deviceId: Flow<String> = settings.deviceId
 
@@ -68,7 +71,18 @@ class SettingsViewModel(
     }
 
     fun setNotificationManagerEnabled(enabled: Boolean) {
-        scope.launch { settings.setNotificationEnabled(enabled) }
+        scope.launch {
+            settings.setNotificationEnabled(enabled)
+            // §5.59：开关切换即触发健康检查——开启立即排程闹钟（不等 15 分钟看门狗周期），
+            // 关闭立即撤销告警并取消闹钟（不等 5 分钟探活周期），双向即时收敛。
+            // 检查是尽力而为的副作用（内部自带兜底），失败不影响已完成的设置写入。
+            runCatching {
+                com.ltt.gkd.notification.health.ListenerHealthCoordinator.check(
+                    com.ltt.gkd.App.get(),
+                    if (enabled) "switch_on" else "switch_off" // 触发来源（日志用）
+                )
+            }.onFailure { com.ltt.gkd.util.Logger.d("开关切换后的健康检查触发失败（不影响设置生效）", it) } // 失败仅记 debug
+        }
     }
 
     fun setLogEnabled(enabled: Boolean) {
@@ -77,6 +91,23 @@ class SettingsViewModel(
 
     fun setKeepAliveOverlayEnabled(enabled: Boolean) {
         scope.launch { settings.setKeepAliveOverlay(enabled) }
+    }
+
+    fun setKeepAliveAlways(enabled: Boolean) {
+        scope.launch {
+            settings.setKeepAliveAlways(enabled)
+            if (enabled) { // §5.59 P2：开启即拉起保活服务（不等开机广播/掉绑事件），前台 UI 拉起 FGS 不受后台限制
+                runCatching {
+                    val ctx = com.ltt.gkd.App.get() // 应用上下文
+                    val svc = android.content.Intent(ctx, com.ltt.gkd.service.KeepAliveService::class.java) // 保活服务意图
+                    if (android.os.Build.VERSION.SDK_INT >= 26) { // Android 8+ 前台启动
+                        ctx.startForegroundService(svc) // 前台启动
+                    } else { // 低版本
+                        ctx.startService(svc) // 普通启动
+                    }
+                }.onFailure { com.ltt.gkd.util.Logger.w("常驻保活开启后拉起服务失败，下次开机/掉绑时自动生效", it) } // 失败仅记 warn
+            }
+        }
     }
 
     fun saveSubscriptionUrl(raw: String) {

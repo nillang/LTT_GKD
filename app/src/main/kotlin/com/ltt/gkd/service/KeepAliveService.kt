@@ -91,6 +91,9 @@ class KeepAliveService : Service() { // 前台保活服务类
      */
     private fun startInstancePolling() { // 轮询逻辑
         scope.launch { // 轮询协程
+            // §5.59 P2：常驻保活开关（默认关）——开启时双健康也不退场，
+            // 前台服务成为常态进程锚点（GKD 同款"常驻通知"），降低被清理器/主题引擎击杀概率
+            val alwaysOn = runCatching { App.get().settings.keepAliveAlways.first() }.getOrDefault(false) // 读一次（开关变更下次服务启动生效）
             var confirmCount = 0 // 连续确认计数
             while (true) { // 无限轮询，靠退场条件或服务销毁终止
                 delay(POLL_INTERVAL_MS) // 等待一个周期
@@ -102,9 +105,14 @@ class KeepAliveService : Service() { // 前台保活服务类
                 if (KeepAlivePolicy.bothHealthy(a11yOk, listenerGranted, listenerConnected)) { // 双健康才允许退场
                     confirmCount++ // 计数累加
                     if (KeepAlivePolicy.shouldExit(confirmCount)) { // 连续确认达标
-                        Logger.i("event=keepalive_exit reason=both_healthy") // 结构化退场事件
-                        stopSelf() // 停止自身（通知随 stopForeground 移除）
-                        return@launch // 结束轮询协程
+                        if (alwaysOn) { // §5.59 P2：常驻模式不退场
+                            confirmCount = 0 // 重置计数，下轮再判（开关是快照，运行期不变）
+                            Logger.d("event=keepalive_hold reason=always_on") // 结构化保持事件
+                        } else { // 默认模式：退场
+                            Logger.i("event=keepalive_exit reason=both_healthy") // 结构化退场事件
+                            stopSelf() // 停止自身（通知随 stopForeground 移除）
+                            return@launch // 结束轮询协程
+                        }
                     }
                 } else { // 任一不健康，重置防抖计数
                     confirmCount = 0 // 清零
@@ -113,6 +121,12 @@ class KeepAliveService : Service() { // 前台保活服务类
                             com.ltt.gkd.notification.health.ListenerHealthCoordinator
                                 .check(this@KeepAliveService, "keepalive")
                         }.onFailure { Logger.w("保活轮询监听健康检查失败", it) }
+                    }
+                    if (!a11yOk) { // §5.59 P1-1：无障碍未连且特权通道可用时自动修复
+                        // tryAutoFix 内部自带 2 分钟节流 + 3 秒复查，30 秒轮询不会刷设置表
+                        runCatching {
+                            ServiceWatchdog.tryAutoFix(this@KeepAliveService, System.currentTimeMillis())
+                        }.onFailure { Logger.d("保活轮询自动修复失败，依赖看门狗告警兜底", it) }
                     }
                 }
             }

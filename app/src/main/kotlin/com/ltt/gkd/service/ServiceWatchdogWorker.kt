@@ -57,8 +57,18 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
     const val NOTIFY_ID = 2001 // 固定通知 ID 常量
     /** 恢复通知最小重复间隔（毫秒，§5.40 E1）：亮屏也会触发检查，防频繁解锁重复打扰；周期 Worker 15 分钟不受影响。 */
     private const val NOTIFY_MIN_INTERVAL_MS = 5 * 60 * 1000L // 5 分钟内只提醒一次
+    /** §5.59 P0-2：启用但未绑定（crashed 态）的怀疑计时阈值——首次发现静默记录，持续超阈值才告警（瞬态绑定竞态不误报）。 */
+    private const val SUSPECT_ALERT_MS = 30 * 60 * 1000L // 30 分钟内持续未绑定才告警
+    /** §5.59 P1-1：自动修复（fixA11y）最小间隔——KeepAliveService 30 秒轮询会高频触发，2 分钟节流防刷设置表。 */
+    private const val FIX_MIN_INTERVAL_MS = 2 * 60 * 1000L // 2 分钟节流
     /** 上次发送无障碍恢复通知的时间戳（毫秒）；与监听告警冷却分离，互不压制。 */
     @Volatile private var lastA11yNotifyAt = 0L // 上次无障碍提醒时间（进程内去重）
+    /** 上次自动修复尝试时间戳（进程内节流；进程被杀重建后重置可接受——修复失败会再次尝试）。 */
+    @Volatile private var lastFixAt = 0L // 上次 fixA11y 尝试时间
+
+    /** 怀疑状态持久化文件（§5.59：进程被杀后怀疑计时必须跨进程存活，内存变量会被清零）。 */
+    private const val PREFS_NAME = "watchdog_state" // SharedPreferences 文件名
+    private const val KEY_A11Y_SUSPECT = "a11y_suspect_since" // 怀疑起始时间键
 
     /**
      * 确保周期看门狗已排程（应用启动时调用）。
@@ -114,26 +124,43 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
     suspend fun checkOnce(ctx: Context) { // 检查入口（挂起，含宽限等待）
         runCatching { // 全程兜底
             if (SkipAccessibilityService.instance != null) { // 服务在连
+                clearA11ySuspect(ctx) // §5.59：健康则清除怀疑状态
+                cancelRecoverNotification(ctx) // §5.59：健康则清残留告警（自愈后旧告警不再悬置）
                 Logger.d("看门狗检查：服务在连，无需提醒") // §5.40 C2 静默路径可观测
             } else { // 无障碍服务不在连，走完整检查链
-                if (isServiceBoundRuntime(ctx)) { // 运行时列表仍含本服务（OPPO 接口可能不可靠）
-                    Logger.d("看门狗检查：运行时列表仍含本服务，不提醒") // §5.40 C2 静默路径可观测
-                } else { // 两侧均不在连，进入宽限复查
+                val now = System.currentTimeMillis() // 当前时间
+                // §5.59 P1-1：特权通道可用时先自动修复（2 分钟节流），修复成功免告警
+                if (tryAutoFix(ctx, now)) { // 自动修复并已确认恢复
+                    clearA11ySuspect(ctx) // 清怀疑
+                    cancelRecoverNotification(ctx) // 清告警
+                    Logger.i("看门狗：fixA11y 自动修复成功，服务已恢复") // 记录恢复
+                } else if (isServiceBoundRuntime(ctx)) { // 设置侧仍启用但未绑定
+                    // §5.59 P0-2：vivo 实证——"启用但未绑定"（crashed 态）曾被"运行时列表仍含本服务"
+                    // 分支吞掉，断服 14 小时零告警。改为持久化怀疑计时：首次发现静默记录，
+                    // 持续超阈值才告警（瞬态绑定竞态不误报，跨进程持久化不受被杀影响）。
+                    val suspectSince = loadA11ySuspectSince(ctx) // 读持久化怀疑起始时间
+                    if (suspectSince == 0L) { // 首次发现
+                        saveA11ySuspectSince(ctx, now) // 记录起始时间
+                        Logger.w("看门狗：服务启用但未绑定（疑似 crashed 态），开始怀疑计时 ${SUSPECT_ALERT_MS / 60000} 分钟") // 记录事件
+                    } else if (now - suspectSince >= SUSPECT_ALERT_MS) { // 怀疑超阈值
+                        Logger.w("看门狗：服务启用但未绑定持续超 ${SUSPECT_ALERT_MS / 60000} 分钟，发送恢复引导通知") // 记录事件
+                        maybeNotifyA11y(ctx, now) // 冷却内去重后发告警
+                    } else { // 怀疑计时中
+                        Logger.d("看门狗：服务启用但未绑定，怀疑计时 ${(now - suspectSince) / 60000} 分钟") // §5.40 C2 静默路径可观测
+                    }
+                } else { // 两侧均不在连（用户关闭或系统移除），进入宽限复查
                     delay(3_000L) // 宽限 3 秒：进程刚被拉起时服务绑定可能滞后，避免误报
                     if (SkipAccessibilityService.instance != null) { // 宽限后已连上
+                        clearA11ySuspect(ctx) // 清怀疑
+                        cancelRecoverNotification(ctx) // 清告警
                         Logger.d("看门狗检查：宽限后服务已连上，不提醒") // §5.40 C2 静默路径可观测
-                    } else if (isServiceBoundRuntime(ctx)) { // 宽限后运行时已恢复
-                        Logger.d("看门狗检查：宽限后运行时已恢复，不提醒") // §5.40 C2 静默路径可观测
-                    } else { // 确认掉绑，发引导通知
-                        // §5.40 E1：亮屏/解锁也触发检查，5 分钟内只提醒一次，防止频繁解锁重复打扰
-                        val now = System.currentTimeMillis() // 当前时间
-                        if (now - lastA11yNotifyAt < NOTIFY_MIN_INTERVAL_MS) { // 间隔内已提醒过
-                            Logger.d("看门狗检查：5 分钟内已提醒过，跳过") // §5.40 C2 静默路径可观测
-                        } else { // 冷却已过
-                            lastA11yNotifyAt = now // 更新上次提醒时间
-                            Logger.w("看门狗：服务未运行（无论用户关闭或系统移除），发送恢复引导通知") // 记录掉绑事件
-                            sendRecoverNotification(ctx) // 发送引导通知
-                        }
+                    } else if (isServiceBoundRuntime(ctx)) { // 宽限后转为"启用但未绑定"（crashed 态）
+                        val suspectSince = loadA11ySuspectSince(ctx) // 读怀疑起始
+                        if (suspectSince == 0L) saveA11ySuspectSince(ctx, now) // 首次则记录
+                        Logger.d("看门狗检查：宽限后转为启用但未绑定，进入怀疑计时") // §5.40 C2 静默路径可观测
+                    } else { // 确认掉绑（设置侧也未启用），发引导通知
+                        clearA11ySuspect(ctx) // 用户主动关闭/系统移除场景，怀疑态不适用
+                        maybeNotifyA11y(ctx, now) // 冷却内去重后发告警
                     }
                 }
             }
@@ -143,6 +170,61 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
             if (it is kotlinx.coroutines.CancellationException) throw it
             Logger.w("看门狗检查异常", it)
         } // 异常记录日志
+    }
+
+    /**
+     * 尝试程序化自动修复无障碍服务（§5.59 P1-1，供 checkOnce 与 KeepAliveService 轮询共用）。
+     *
+     * 前提：特权通道可用（WRITE_SECURE_SETTINGS 直写或 Shizuku）+ 距上次尝试已过 [FIX_MIN_INTERVAL_MS]。
+     * 执行后等 3 秒复查 instance，返回是否已恢复。
+     */
+    suspend fun tryAutoFix(ctx: Context, now: Long): Boolean { // 自动修复入口
+        val privileged = A11yFixer.hasSecureSettingsPermission(ctx) || A11yFixer.isShizukuAvailable() // 特权通道可用性
+        if (!KeepAlivePolicy.shouldAttemptA11yFix( // 策略判定（未连接 + 特权可用 + 节流已过）
+                a11yConnected = false, // 调用前提即未连接
+                privilegedAvailable = privileged, // 特权可用
+                now = now, // 当前时间
+                lastFixAt = lastFixAt, // 上次尝试
+                minIntervalMs = FIX_MIN_INTERVAL_MS // 节流窗口
+            )
+        ) return false // 不满足条件直接返回
+        lastFixAt = now // 更新上次尝试时间（进程内节流）
+        Logger.i("看门狗：特权通道可用，尝试 fixA11y 自动修复") // 记录尝试
+        val executed = A11yFixer.fixA11yService(ctx) // 执行修复（写系统设置）
+        if (!executed) return false // 指令未执行成功直接返回
+        delay(3_000L) // 等 3 秒让系统消化重绑
+        return SkipAccessibilityService.instance != null // 复查是否已恢复
+    }
+
+    /** 无障碍告警发送（§5.40 E1：5 分钟冷却去重）。 */
+    private fun maybeNotifyA11y(ctx: Context, now: Long) { // 冷却去重后发告警
+        if (now - lastA11yNotifyAt < NOTIFY_MIN_INTERVAL_MS) { // 间隔内已提醒过
+            Logger.d("看门狗检查：5 分钟内已提醒过，跳过") // §5.40 C2 静默路径可观测
+            return // 跳过
+        }
+        lastA11yNotifyAt = now // 更新上次提醒时间
+        Logger.w("看门狗：服务未运行（无论用户关闭或系统移除），发送恢复引导通知") // 记录掉绑事件
+        sendRecoverNotification(ctx) // 发送引导通知
+    }
+
+    // ---- §5.59 P0-2 怀疑状态持久化（跨进程存活） ----
+    private fun loadA11ySuspectSince(ctx: Context): Long = // 读怀疑起始时间
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_A11Y_SUSPECT, 0L) // 缺省 0
+
+    private fun saveA11ySuspectSince(ctx: Context, v: Long) { // 写怀疑起始时间
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putLong(KEY_A11Y_SUSPECT, v).apply() // 异步落盘
+    }
+
+    private fun clearA11ySuspect(ctx: Context) { // 清除怀疑状态
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) // 取偏好文件
+        if (prefs.getLong(KEY_A11Y_SUSPECT, 0L) != 0L) { // 有残留才写（避免无意义磁盘 IO）
+            prefs.edit().remove(KEY_A11Y_SUSPECT).apply() // 移除键
+        }
+    }
+
+    /** 清除无障碍恢复告警通知（服务已健康或用户已处理）。 */
+    private fun cancelRecoverNotification(ctx: Context) { // 清告警
+        runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) } // 固定 ID 取消
     }
 
     /**
@@ -167,7 +249,12 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
             ?: false // 列表为空视为未绑定
     }.getOrDefault(false) // 异常回退 false
 
-    /** 发送"服务未运行"高优先级通知，点击直达系统无障碍设置页。 */
+    /**
+     * 发送"服务未运行"告警通知（§5.59 P0-2 升级：不可滑除 + 特权通道可用时附"一键恢复"按钮）。
+     *
+     * 点击正文直达系统无障碍设置页；服务恢复后由 [checkOnce] 健康分支自动清除，
+     * 因此不可滑除不会造成永久残留。
+     */
     private fun sendRecoverNotification(ctx: Context) { // 发送恢复通知方法
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return // 取通知管理器
         val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply { // 直达系统无障碍设置页
@@ -184,8 +271,18 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
                 .bigText(ctx.getString(R.string.notification_watchdog_text))) // 正文
             .setSmallIcon(android.R.drawable.stat_sys_warning) // 警告样式小图标
             .setContentIntent(pi) // 点击跳转无障碍设置
-            .setAutoCancel(true) // 点击后自动消失
+            .setOngoing(true) // §5.59：不可滑除——服务恢复前告警持续可见（恢复后由健康分支清除）
             .setPriority(NotificationCompat.PRIORITY_HIGH) // 高优先级（兼容 8.0 以下）
+        // §5.59 P1-1：特权通道可用（直写授权或 Shizuku）时附"一键恢复"按钮——点按钮走 FixA11yReceiver
+        // 执行 fixA11y 程序化重绑；未授权用户看不到按钮，点正文进设置页手动开启。
+        if (A11yFixer.hasSecureSettingsPermission(ctx) || A11yFixer.isShizukuAvailable()) { // 任一通道可用
+            val fixIntent = Intent(ctx, FixA11yReceiver::class.java) // 一键修复广播
+            val fixPi = PendingIntent.getBroadcast( // 广播 PendingIntent
+                ctx, 1003, fixIntent, // requestCode 独立（1001=跳设置/1002=通知监听/1003=一键恢复）
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT // Android 12+ 必须不可变
+            )
+            builder.addAction(0, ctx.getString(R.string.notification_fix_action), fixPi) // 添加一键恢复按钮
+        }
         runCatching { nm.notify(NOTIFY_ID, builder.build()) } // 固定 ID 发送，覆盖旧通知不堆积
     }
 

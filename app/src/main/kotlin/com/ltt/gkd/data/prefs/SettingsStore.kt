@@ -47,6 +47,9 @@ class SettingsStore(private val context: Context) {  // 设置存储类
     /** 1px 悬浮窗保活通道（R-M14）：默认关闭，用户在设置页显式开启后才挂载。 */
     val keepAliveOverlayEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEPALIVE_OVERLAY] ?: false }  // 悬浮窗保活开关，默认 false
     suspend fun setKeepAliveOverlay(enabled: Boolean) = context.dataStore.edit { it[KEY_KEEPALIVE_OVERLAY] = enabled }  // 设置悬浮窗保活开关
+    /** 常驻保活开关（§5.59 P2）：开启后 KeepAliveService 双健康也不退场，前台服务成为常态锚点（GKD 同款，默认关）。 */
+    val keepAliveAlways: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEPALIVE_ALWAYS] ?: false }  // 常驻保活开关 Flow，默认 false
+    suspend fun setKeepAliveAlways(enabled: Boolean) = context.dataStore.edit { it[KEY_KEEPALIVE_ALWAYS] = enabled }  // 设置常驻保活开关
     /** 当前拦截模式 ID（§10.5 N2-a）：smart / standard / strict；默认智能模式（§5.46 观察模式移除）。 */
     val notificationMode: Flow<String> = context.dataStore.data.map { prefs ->  // 当前模式 Flow
         val stored = prefs[KEY_NOTI_MODE]  // 读存量值
@@ -141,6 +144,7 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_NOTI_SKIP = booleanPreferencesKey("skip_notification_enabled")  // 跳过通知开关键
         private val KEY_NOTI_MGR = booleanPreferencesKey("notification_manager_enabled")  // 通知管理总开关键（§10.3）
         private val KEY_KEEPALIVE_OVERLAY = booleanPreferencesKey("keepalive_overlay_enabled")  // 1px 悬浮窗保活开关键（R-M14，默认关）
+        private val KEY_KEEPALIVE_ALWAYS = booleanPreferencesKey("keepalive_always")  // 常驻保活开关键（§5.59 P2，默认关）
         private val KEY_NOTI_MODE = stringPreferencesKey("notification_mode")  // 当前拦截模式键（§10.5 N2-a）
         private val KEY_TOTAL_SKIP = intPreferencesKey("total_skip_count")  // 累计跳过次数键
         private val KEY_OFFICIAL_SEEDED = booleanPreferencesKey("official_source_seeded")  // 官方源播种标记键

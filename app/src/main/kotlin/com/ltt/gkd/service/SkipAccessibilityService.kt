@@ -317,6 +317,16 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         // R-M14（决策 6）：不再在 onUnbind 里自动 startActivity 把用户拉回应用——
         // Android 10+ 后台启动 Activity 受限，且用户明确反感被弹回；恢复入口改为
         // 高优先级告警通知（含"立即重绑"动作）与快捷磁贴。
+        // §5.59 P0-1：系统级重开弹窗——服务被系统解绑（进程仍存活）时，系统直接弹
+        // "重新开启"确认框，用户点一下即恢复，免进设置拨开关。
+        // enableSelf 是 API 36（Android 16）才加入的公开方法，compileSdk 35 编译期不可见，
+        // 用反射调用 + SDK 守卫；进程被杀场景走不到 onUnbind（无回调），
+        // 由看门狗怀疑计时 + 告警 + fixA11y 覆盖。
+        if (Build.VERSION.SDK_INT >= 36) { // API 36+ 才有 enableSelf
+            runCatching { // 反射护栏
+                javaClass.getMethod("enableSelf").invoke(this) // 请求系统弹重开确认框（不适用时系统静默忽略）
+            }.onFailure { Logger.d("enableSelf 调用失败，依赖看门狗告警兜底", it) } // 失败仅记 debug
+        }
         return super.onUnbind(intent) // 调用父类返回结果（传入原始 intent 参数）
     }
 }

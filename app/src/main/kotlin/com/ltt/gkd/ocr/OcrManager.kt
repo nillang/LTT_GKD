@@ -21,6 +21,8 @@ import com.ltt.gkd.util.PrivacyRedaction
 import com.ltt.gkd.util.NodeUtils
 import com.ltt.gkd.util.PatternUtils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel // 导入 cancel 扩展（§5.59 P1-2 空闲释放作用域关闭）
+import kotlinx.coroutines.launch // 导入 launch 扩展（§5.59 P1-2 空闲释放延时任务）
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
@@ -84,9 +86,16 @@ class OcrManager(
 ) {
 
     // MLKit 中文文本识别器（端侧离线模型）
-    private val recognizer = TextRecognition.getClient( // 创建识别器
-        ChineseTextRecognizerOptions.Builder().build() // 中文识别器选项
+    // §5.59 P1-2：改为懒加载 + 空闲释放——识别器常驻时 ML Kit 原生分配是
+    // RSS 238MB 的主要来源（vivo 实证被 LOW_MEMORY 击杀），空闲 10 分钟自动
+    // close 释放，下次使用按需重建（重建代价数百毫秒，开屏场景可接受）。
+    @Volatile private var recognizer: com.google.mlkit.vision.text.TextRecognizer? = null // 识别器引用（懒加载，空闲释放后为 null）
+    private val recognizerLock = Any() // 识别器创建/释放的互斥锁（多协程并发安全）
+    private val idleScope = kotlinx.coroutines.CoroutineScope( // 空闲释放专用作用域
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default // 监督 + 默认调度器
     )
+    private var idleReleaseJob: kotlinx.coroutines.Job? = null // 空闲释放延时任务（每次使用重置）
+    private val idleReleaseMs = 10 * 60 * 1000L // 空闲释放阈值：10 分钟未使用即释放
 
     // 按包名节流：记录每个应用上次 OCR 时间，避免同一应用高频截图，不同应用之间互不阻塞
     private val lastOcrTimeByPkg = ConcurrentHashMap<String, Long>() // 包名 → 上次 OCR 时间戳
@@ -352,8 +361,33 @@ class OcrManager(
      */
     private suspend fun recognizeText(bitmap: Bitmap): Text? = // 内部：识别文本（超时保护）
         withTimeoutOrNull(recognizeTimeoutMs) { // 识别超时上限
-            recognizer.process(InputImage.fromBitmap(bitmap, 0)).await() // 处理图片并等待结果（旋转角 0）
+            ensureRecognizer().process(InputImage.fromBitmap(bitmap, 0)).await() // 懒加载识别器后处理图片（旋转角 0）
         }
+
+    /**
+     * 取（或重建）识别器并重置空闲释放计时（§5.59 P1-2）。
+     *
+     * 每次 OCR 使用都会重置 10 分钟释放计时：持续无 OCR 需求时识别器被 close，
+     * 释放 ML Kit 原生内存；下次使用按需重建。
+     */
+    private fun ensureRecognizer(): com.google.mlkit.vision.text.TextRecognizer { // 懒加载入口
+        synchronized(recognizerLock) { // 创建互斥
+            val existing = recognizer ?: TextRecognition.getClient( // 无实例则创建
+                ChineseTextRecognizerOptions.Builder().build() // 中文识别器选项
+            ).also { recognizer = it } // 缓存引用
+            // 重置空闲释放计时（每次使用推迟释放 10 分钟）
+            idleReleaseJob?.cancel() // 取消旧计时
+            idleReleaseJob = idleScope.launch { // 新计时
+                kotlinx.coroutines.delay(idleReleaseMs) // 等待空闲阈值
+                synchronized(recognizerLock) { // 释放互斥
+                    runCatching { recognizer?.close() } // 关闭识别器（忽略异常）
+                    recognizer = null // 置空引用
+                    Logger.d("OCR 识别器空闲释放（${idleReleaseMs / 60000} 分钟未使用），下次按需重建") // 记录释放
+                }
+            }
+            return existing // 返回实例
+        }
+    }
 
     /**
      * 在 OCR 结果中查找关键词，返回命中文字的中心坐标。
@@ -462,7 +496,12 @@ class OcrManager(
      * 由 [com.ltt.gkd.service.SkipAccessibilityService.onUnbind] 调用。
      */
     fun close() { // 入口：关闭资源
-        runCatching { recognizer.close() } // 关闭识别器，忽略异常
-            .onFailure { Logger.w("TextRecognizer 关闭失败", it) } // 失败时打 warn 日志
+        idleReleaseJob?.cancel() // §5.59 P1-2：取消空闲释放计时
+        idleScope.cancel() // 取消空闲释放作用域（服务解绑后不再需要）
+        synchronized(recognizerLock) { // 释放互斥
+            runCatching { recognizer?.close() } // 关闭识别器，忽略异常
+                .onFailure { Logger.w("TextRecognizer 关闭失败", it) } // 失败时打 warn 日志
+            recognizer = null // 置空引用
+        }
     }
 }

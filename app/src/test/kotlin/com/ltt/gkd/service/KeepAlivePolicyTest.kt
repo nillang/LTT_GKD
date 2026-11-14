@@ -45,6 +45,54 @@ class KeepAlivePolicyTest {
     }
 
     @Test
+    fun `满足条件且过冷却才允许无障碍自修复`() {
+        assertTrue(
+            KeepAlivePolicy.shouldAttemptA11yFix(
+                a11yConnected = false,
+                privilegedAvailable = true,
+                now = 200_000L,
+                lastFixAt = 0L,
+                minIntervalMs = 120_000L
+            )
+        )
+    }
+
+    @Test
+    fun `冷却期内不重复自修复`() {
+        assertFalse(
+            KeepAlivePolicy.shouldAttemptA11yFix(
+                a11yConnected = false,
+                privilegedAvailable = true,
+                now = 100_000L,
+                lastFixAt = 0L,
+                minIntervalMs = 120_000L
+            )
+        )
+    }
+
+    @Test
+    fun `无障碍已连接或无特权通道时不自修复`() {
+        assertFalse(
+            KeepAlivePolicy.shouldAttemptA11yFix(
+                a11yConnected = true,
+                privilegedAvailable = true,
+                now = 200_000L,
+                lastFixAt = 0L,
+                minIntervalMs = 120_000L
+            )
+        )
+        assertFalse(
+            KeepAlivePolicy.shouldAttemptA11yFix(
+                a11yConnected = false,
+                privilegedAvailable = false,
+                now = 200_000L,
+                lastFixAt = 0L,
+                minIntervalMs = 120_000L
+            )
+        )
+    }
+
+    @Test
     fun `悬浮窗保活默认关闭`() {
         assertFalse(KeepAlivePolicy.overlayEnabled(false))
         assertTrue(KeepAlivePolicy.overlayEnabled(true))

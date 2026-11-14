@@ -3,6 +3,11 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 网络订阅规则 -->
+    <!-- §5.59 P1-1：WRITE_SECURE_SETTINGS 声明（原 A11yFixer 实现漏声明导致 pm grant 恒失败，
+         恢复时必须保留本声明；signature 级权限由 adb/Shizuku 授予，运行时申请无效） -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
@@ -128,6 +133,11 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- 一键恢复广播接收器（§5.59 P1-1）：看门狗通知按钮触发，exported=false 仅本应用通知可用 -->
+        <receiver
+            android:name=".service.FixA11yReceiver"
+            android:exported="false" />
 
         <!-- P0 监听健康：Alarm 定时检查（进程被杀后可重新拉起）与告警“立即重绑”按钮 -->
         <receiver

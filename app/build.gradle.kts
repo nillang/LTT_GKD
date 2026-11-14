@@ -127,6 +127,7 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = true // §5.59 P1-1：Shizuku UserService（ShellServiceImpl）需要 AIDL 编译
         // 构建身份字段（版本/源码指纹）需要 BuildConfig
         buildConfig = true
     }
@@ -164,6 +165,10 @@ if (!hasReleaseKeystore) {
 }
 
 dependencies {
+    // §5.59 P1-1：Shizuku 特权模式——vivo 拦截 adb pm grant 后，掉绑自恢复的唯一全自动通道
+    //（官方原版 Rikka 已停维，用户侧推荐安装 thedjchi/Shizuku 分支，API 兼容）
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     // AndroidX 基础
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")

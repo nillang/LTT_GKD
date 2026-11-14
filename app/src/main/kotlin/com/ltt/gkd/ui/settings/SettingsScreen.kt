@@ -109,6 +109,7 @@ fun SettingsScreen( // 设置主组件
     val sub by vm.subscriptionEnabled.collectAsState(initial = false) // 订阅开关
     val skipNoti by vm.skipNotificationEnabled.collectAsState(initial = false) // 跳过通知
     val notiMgr by vm.notificationEnabled.collectAsState(initial = false) // 通知管理总开关（§10.3）
+    val keepAliveAlways by vm.keepAliveAlways.collectAsState(initial = false) // 常驻保活开关（§5.59 P2，默认关）
     val deviceId by vm.deviceId.collectAsState(initial = "") // 设备 ID
     val verboseLog by vm.logEnabled.collectAsState(initial = false) // 详细日志（V/D）
 
@@ -308,6 +309,17 @@ fun SettingsScreen( // 设置主组件
                 // §10.6 P0-3：厂商私有省电机制（ColorOS 应用速冻 / MIUI 省电策略 / 三星深度休眠等）
                 // 不受标准电池豁免覆盖，是凌晨 3-6 点进程被杀的元凶，指引随品牌动态输出
                 KeepAliveTip("4", keepAliveProfile.tips.getOrElse(1) { "" }) // 保活提示 4：品牌自适应·凌晨被杀专项
+                CardDivider() // 分隔线（提示与开关区）
+                Row(verticalAlignment = Alignment.CenterVertically) { // 常驻保活开关行（§5.59 P2，GKD 同款锚点）
+                    Column(Modifier.weight(1f)) { // 文本列
+                        Text("常驻保活", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("前台服务常态驻留（通知栏多条静默项），降低被清理器/主题引擎击杀概率", fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = keepAliveAlways, onCheckedChange = { // 常驻开关
+                        vm.setKeepAliveAlways(it) // ViewModel 异步保存并拉起保活服务
+                    })
+                }
             }
         }
 
