@@ -26,7 +26,6 @@ import java.io.File
  * - [STATUS_NOT_SKIPPED]：控件树出现广告特征但未能跳过
  * - [STATUS_NO_AD_CONFIRMED]：控件树无广告特征，确认本次无广告
  * - [STATUS_UNKNOWN]：无候选规则或控件树为空，不能下结论
- * - [STATUS_WHITELISTED]：应用在白名单内，本次打开未参与跳过（§5.63）
  *
  * [classifierVersion] 标记判定口径版本：1 = 旧口径（有规则即记未跳过，历史数据），
  * 2 = 广告信号判定口径。历史记录不做重新分类。
@@ -82,35 +81,13 @@ class AppLaunchStore(private val context: Context) { // 应用打开记录存储
 
     /** 记录一次应用打开，初始状态为"待定"（后续按广告信号或跳过结果更新）。 */
     fun onOpened(appName: String, pkg: String) { // 记录应用打开方法
-        appendOpenRecord(appName, pkg, STATUS_UNDETERMINED) // 统一走追加记录入口
-    }
-
-    /**
-     * 记录一次"白名单应用被打开"（§5.63）。
-     *
-     * 白名单应用原本完全不进入打开记录，用户在记录页看不到它们，想放行/收回只能
-     * 去应用列表逐个搜索。这里补记一条 [STATUS_WHITELISTED]，记录页即可对这类
-     * 应用直接展示"加入跳过"快捷按钮。
-     */
-    fun onWhitelisted(appName: String, pkg: String) { // 记录白名单应用打开
-        appendOpenRecord(appName, pkg, STATUS_WHITELISTED) // 状态直接标为白名单
-    }
-
-    /**
-     * 追加一条打开记录（置顶 + 落盘）。
-     *
-     * @param appName 应用显示名（空则回退包名）
-     * @param pkg 应用包名
-     * @param status 本次打开记录的初始状态
-     */
-    private fun appendOpenRecord(appName: String, pkg: String, status: String) { // 内部：追加打开记录
         scope.launch { // 异步执行
             loadComplete.await() // 等历史加载完，避免新记录被 load() 的旧列表覆盖
             lock.withLock { // 加锁保证顺序
                 val rec = AppLaunchRecord( // 构造打开记录
                     appName = appName.ifEmpty { pkg }, // 应用名为空回退包名
                     packageName = pkg, // 包名
-                    status = status, // 初始状态（待定 / 白名单）
+                    status = STATUS_UNDETERMINED, // 初始状态：待定
                     timestamp = System.currentTimeMillis(), // 当前时间戳
                     classifierVersion = CLASSIFIER_VERSION // 新记录使用当前口径
                 )
@@ -198,13 +175,13 @@ class AppLaunchStore(private val context: Context) { // 应用打开记录存储
         }
     }
 
-    /** 状态优先级：SKIPPED > NOT_SKIPPED > UNKNOWN > NO_AD_CONFIRMED > UNDETERMINED/WHITELISTED，用于禁止结论降级。 */
+    /** 状态优先级：SKIPPED > NOT_SKIPPED > UNKNOWN > NO_AD_CONFIRMED > UNDETERMINED，用于禁止结论降级。 */
     private fun rank(status: String): Int = when (status) { // 按状态返回优先级数值
         STATUS_SKIPPED -> 4 // 已跳过优先级最高
         STATUS_NOT_SKIPPED -> 3 // 未跳过次之
         STATUS_UNKNOWN -> 2 // 无法判断
         STATUS_NO_AD_CONFIRMED, STATUS_NO_AD -> 1 // 无广告（含旧口径）
-        else -> 0 // 待定 / 白名单（可被任何处理结论覆盖）
+        else -> 0 // 待定
     }
 
     private suspend fun load() { // 加载记录文件方法
@@ -266,8 +243,6 @@ class AppLaunchStore(private val context: Context) { // 应用打开记录存储
         const val STATUS_UNKNOWN = "UNKNOWN" // 无法判断
         /** 状态：打开时的初始值，尚未写入结论。 */
         const val STATUS_UNDETERMINED = "UNDETERMINED" // 待定
-        /** 状态：应用在白名单内，本次打开不参与跳过（§5.63）。 */
-        const val STATUS_WHITELISTED = "WHITELISTED" // 白名单
         /** 旧口径"无可用规则"，仅用于读取历史记录。 */
         const val STATUS_NO_AD = "NO_AD" // 旧口径无广告
 

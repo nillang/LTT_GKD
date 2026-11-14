@@ -72,17 +72,6 @@ class WhitelistStore(private val context: Context) {  // 白名单存储类
     fun isWhitelisted(packageName: String): Boolean = cache.contains(packageName)  // 直接查内存缓存
 
     /**
-     * 是否为默认保护的关键界面（§5.63）。
-     *
-     * 供打开记录页过滤：设置/桌面/权限弹窗等"设计上永不参与跳过"的应用，
-     * 不应在记录页提供"加入跳过"入口（会产生误导性操作）。
-     *
-     * @param packageName 待判定包名
-     * @return 命中 [DEFAULT_KEY_APPS] 返回 true
-     */
-    fun isCriticalInterface(packageName: String): Boolean = isCriticalPackage(packageName)  // 委托纯函数判定
-
-    /**
      * 添加到白名单。
      *
      * @param packageName 待添加的包名，空字符串忽略
@@ -224,16 +213,9 @@ class WhitelistStore(private val context: Context) {  // 白名单存储类
          * @return 命中 [DEFAULT_KEY_APPS] 的包名集合
          */
         internal fun defaultPackages(installed: Collection<String>): Set<String> =
-            installed.filterTo(mutableSetOf()) { pkg -> isCriticalPackage(pkg) }  // 逐个匹配关键前缀
-
-        /**
-         * 单包名是否命中关键界面清单（纯函数，便于 JVM 单测）。
-         *
-         * @param pkg 待判定包名
-         * @return 精确相等或以 `关键前缀.` 开头返回 true
-         */
-        internal fun isCriticalPackage(pkg: String): Boolean =
-            DEFAULT_KEY_APPS.any { pkg == it || pkg.startsWith("$it.") }  // 精确或子包前缀
+            installed.filterTo(mutableSetOf()) { pkg ->  // 逐个匹配关键前缀
+                DEFAULT_KEY_APPS.any { pkg == it || pkg.startsWith("$it.") }  // 精确或子包前缀
+            }
 
         /**
          * 计算迁移后的白名单（纯函数，便于 JVM 单测）。

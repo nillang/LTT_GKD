@@ -50,15 +50,6 @@ class WhitelistDefaultsTest {
     }
 
     @Test
-    fun `单包名关键界面判定与清单一致`() { // §5.63：记录页据此过滤误导性快捷入口
-        assertTrue(WhitelistStore.isCriticalPackage("com.android.settings"))
-        assertTrue("子包也应命中", WhitelistStore.isCriticalPackage("com.android.settings.intelligence"))
-        assertTrue(WhitelistStore.isCriticalPackage("com.bbk.launcher2"))
-        assertFalse(WhitelistStore.isCriticalPackage("com.bbk.theme"))
-        assertFalse(WhitelistStore.isCriticalPackage("com.tencent.mm"))
-    }
-
-    @Test
     fun `迁移剔除旧版自动加入的非关键系统应用`() {
         // v1 白名单：所有系统应用 + 用户手动加入的微信
         val existing = systemPkgs + "com.tencent.mm"

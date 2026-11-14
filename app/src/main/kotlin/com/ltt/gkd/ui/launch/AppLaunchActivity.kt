@@ -18,7 +18,6 @@ class AppLaunchActivity : ComponentActivity() { // 应用打开记录 Activity
             LTTGKDTheme { // 应用主题包裹
                 AppLaunchScreen( // 挂载打开记录页
                     launchHistory = App.get().launchHistory, // 打开记录存储
-                    whitelist = App.get().whitelist, // 白名单存储（§5.63：快捷加入跳过）
                     onBack = { finish() } // 返回即关闭当前 Activity
                 )
             }
