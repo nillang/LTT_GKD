@@ -68,6 +68,11 @@ android {
         applicationId = "com.ltt.gkd"
         minSdk = 26
         targetSdk = 35
+        // androidTest 运行器：androidTest 目录已有 3 个仪器测试（§5.57 发现此前缺失该配置导致无法运行）
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // 仪器测试挂到 release 变体：日常装机是 release 签名，同签名才能覆盖安装不丢数据
+        // （§5.57：仪器测试用 targetContext 直写真实数据且不清理，只能在备用机/全新环境跑，勿在主力机执行）
+        testBuildType = "release"
         // 版本号即构建身份：yyMMdd*100 + 当天序号（本地/CI 均可反推构建日期）
         versionCode = computedVersionCode
         versionName = "1.0.0.$computedVersionCode"
