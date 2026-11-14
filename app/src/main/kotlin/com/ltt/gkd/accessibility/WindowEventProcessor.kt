@@ -155,6 +155,13 @@ class WindowEventProcessor(
             "com.coloros",  // ColorOS 系统组件（截屏/智能侧边栏/时钟等）
             "com.oplus",  // OPPO 系统组件（相机/账号/天气等）
             "com.heytap",  // heytap/ColorOS 系统组件
+            // §5.62：vivo OriginOS 系统骨架（白名单不再整体收纳系统应用，这里做兜底硬排除）
+            "com.bbk.launcher",  // vivo 桌面
+            "com.bbk.launcher2",  // vivo 桌面（实际包名带 2，前缀匹配覆盖不到，单独列出）
+            "com.vivo.recents",  // vivo 最近任务
+            "com.vivo.systemuiplugin",  // vivo 系统 UI 插件（状态栏/控制中心）
+            "com.vivo.permissionmanager",  // vivo 权限管理弹窗
+            "com.vivo.setupwizard",  // vivo 开机向导（含"跳过"按钮）
         )
 
         /** 判断包名是否属于系统 UI 界面（O(1) 前缀匹配，无 IO）。 */

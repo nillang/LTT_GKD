@@ -79,7 +79,7 @@ private enum class FilterMode { ALL, WHITELISTED, UNWHITELISTED } // 全部/已�
  * - 顶部搜索框 + FilterChip 三选一（全部 / 已白名单 / 待跳过）
  * - 每行显示：图标 + 名称 + 包名 + 版本 + Switch（白名单开关）
  * - 已白名单行用浅色背景 + 盾牌图标做视觉区分
- * - 系统应用自动白名单（用户可手动关闭）
+ * - 系统应用默认不再整体白名单，仅保护关键界面应用（§5.62，用户可手动调整）
  * - 长按/点击行：复制包名到剪贴板
  */
 @OptIn(ExperimentalMaterial3Api::class) // 启用实验性 API
@@ -221,7 +221,7 @@ fun AppListScreen( // 应用列表主组件
         AlertDialog( // 对话框
             onDismissRequest = { showResetDialog = false }, // 关闭即清空
             title = { Text("重置白名单") },
-            text = { Text("恢复默认（仅保留系统应用），确定？") }, // 内容
+            text = { Text("恢复默认（仅保留关键界面应用），确定？") }, // 内容
             confirmButton = { // 确认
                 TextButton(onClick = { // 点击重置
                     scope.launch { whitelist.reset() } // 异步重置
