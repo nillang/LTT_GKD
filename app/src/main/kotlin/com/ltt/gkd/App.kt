@@ -21,7 +21,6 @@ import com.ltt.gkd.notification.data.NotificationModeStore
 import com.ltt.gkd.notification.data.NotificationRuleStore
 import com.ltt.gkd.notification.data.NotificationStore
 import com.ltt.gkd.notification.health.ListenerHealthCoordinator
-import com.ltt.gkd.notification.health.ListenerHealthScheduler
 import com.ltt.gkd.service.ServiceWatchdog
 import com.ltt.gkd.service.SkipAccessibilityService
 import com.ltt.gkd.util.CrashGuard
@@ -98,10 +97,9 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         ServiceWatchdog.ensureScheduled(this) // 排程看门狗周期任务（15 分钟）
         appScope.launch { // 启动即检查一次（用户打开小狐即可发现服务未运行）
             ServiceWatchdog.checkOnce(this@App) // 复用周期任务的检查逻辑
-            if (settings.notificationEnabled.first()) { // 仅通知管理已开启时维护监听健康（避免未启用用户被告警打扰）
-                ListenerHealthScheduler.schedulePeriodic(this@App) // Alarm 兜底：进程被杀后仍能醒来检查
-                ListenerHealthCoordinator.check(this@App, "app_start") // 启动即时判定/重绑/告警
-            }
+            // 监听健康：开关判断已收敛进 check() 内部——开启则排程/重绑/告警，
+            // 关闭则撤销常驻告警并取消闹钟。此处不再重复判断，否则关闭时走不到收尾
+            ListenerHealthCoordinator.check(this@App, "app_start") // 启动即时判定（内部含排程）
         }
         registerScreenWatchdogReceiver() // 注册进程级亮屏看门狗触发器（§5.40 E1：解锁时顺带检查掉绑）
         seedOfficialSource() // 播种官方规则源（首次启动自动添加默认订阅地址并同步）

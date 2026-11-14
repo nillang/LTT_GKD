@@ -25,6 +25,9 @@ object DiagnosticsExporter {
     private const val DIR_NAME = "diagnostics"
     private const val HEALTH_PREFS = "listener_health"
 
+    /** 外部副本保留份数：每份含全量日志，不限份数会随自动导出持续膨胀。 */
+    private const val EXTERNAL_KEEP = 3
+
     /**
      * 生成诊断包。
      *
@@ -57,6 +60,49 @@ object DiagnosticsExporter {
         }
         Logger.i("诊断包已生成：${out.name}，日志文件 ${Logger.listLogFiles(context).size} 个")
         return out
+    }
+
+    /**
+     * 生成诊断包并额外落一份到 adb 可直读的应用专属外部目录。
+     *
+     * 为什么需要这个副本：日常装机产物是 release 包，`run-as` 不可用
+     * （package not debuggable）、`/data/data/...` 直读被拒，而 [Logger] 只落内部存储，
+     * 结果是排查现场必须依赖用户在 App 内手工点"导出诊断包"再分享——故障往往
+     * 发生在用户不在电脑前时，等人工介入时日志现场可能已被覆盖或清理。
+     *
+     * 落盘位置 `getExternalFilesDir` 是应用专属外部目录：卸载即清、无需存储权限、
+     * adb（shell 具备 ext_data_rw 组权限）可直接 `adb pull` 读取。
+     *
+     * 不把日志目录本身搬过去的原因：需要一次性迁移（失败即丢历史日志），且外部存储
+     * 不可用时回退内部目录会形成两处并存，而 7 天清理只作用于当前目录，另一处将永久泄漏。
+     *
+     * @return 外部副本路径；外部存储不可用或写入失败时返回 null（调用方按"无副本"处理）
+     */
+    fun exportWithExternalCopy(context: Context): Pair<File, File?> {
+        val primary = export(context)
+        val external = runCatching { copyToExternal(context, primary) }
+            .onFailure { Logger.w("诊断包外部副本写入失败", it) }
+            .getOrNull()
+        if (external != null) {
+            Logger.i("诊断包外部副本：${external.name}（adb 可直接 pull）")
+        }
+        return primary to external
+    }
+
+    /** 复制一份到应用专属外部目录，并只保留最近 [EXTERNAL_KEEP] 份。 */
+    private fun copyToExternal(context: Context, source: File): File? {
+        val root = context.getExternalFilesDir(null) ?: return null  // 外部存储不可用
+        val dir = File(root, DIR_NAME).apply { mkdirs() }
+        val target = File(dir, source.name)
+        source.inputStream().use { input ->
+            BufferedOutputStream(target.outputStream()).use { output -> input.copyTo(output) }
+        }
+        // 只保留最近 N 份：按文件名时间戳倒序（diagnostics_yyyyMMdd_HHmmss.zip 字典序即时间序）
+        dir.listFiles { f -> f.name.startsWith("diagnostics_") && f.name.endsWith(".zip") }
+            ?.sortedByDescending { it.name }
+            ?.drop(EXTERNAL_KEEP)
+            ?.forEach { it.delete() }
+        return target
     }
 
     /** 设备与构建信息：版本、SDK、机型、日志丢弃计数。 */

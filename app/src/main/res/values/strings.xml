@@ -26,9 +26,9 @@
     <string name="notification_skip_title">跳过成功</string>
     <string name="notification_watchdog_title">小狐服务未运行</string>
     <string name="notification_watchdog_text">广告自动跳过已失效，点击重新开启无障碍服务</string>
-    <!-- P0：监听健康告警（含原因码与尝试次数，点击进健康页，附“立即重绑”按钮） -->
+    <!-- P0：监听健康告警（常驻不可滑除，直到监听恢复或功能关闭；附「立即重绑」+「服务健康」双动作） -->
     <string name="listener_alert_title">小狐通知监听已断开</string>
-    <string name="listener_alert_text">原因：%1$s；已尝试重绑 %2$d 次。点击查看服务健康或立即重绑。</string>
+    <string name="listener_alert_text">原因：%1$s；已尝试重绑 %2$d 次。自动重绑在本机型常无效，请到通知使用权页面把小狐的开关关掉再打开。此通知会在恢复后自动消失。</string>
     <string name="listener_alert_action">立即重绑</string>
     <string name="listener_disabled_title">通知监听未授权</string>
     <string name="listener_disabled_text">系统未启用小狐的通知使用权，通知过滤无法工作。点击前往授权。</string>

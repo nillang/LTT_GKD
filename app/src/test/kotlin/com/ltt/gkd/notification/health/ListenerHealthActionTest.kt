@@ -26,10 +26,15 @@ class ListenerHealthActionTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
+    private fun freshStore(): ListenerHealthStore {
+        context.getSharedPreferences("listener_health", Context.MODE_PRIVATE).edit().clear().commit()
+        return ListenerHealthStore.of(context)
+    }
+
     @Test
-    fun `立即重绑必须记录一次尝试并回填结果`() {
-        val store = ListenerHealthStore.of(context)
-        val before = store.snapshot().rebindAttempts
+    fun `未耗尽时立即重绑记录一次尝试并回填结果`() {
+        val store = freshStore()
+        val before = store.snapshot().rebindAttempts  // 清空后为 0，远未达上限
         val requested = ListenerHealthCoordinator.requestRebindNow(context, "unit_test")
         assertTrue("请求不应抛异常逃逸到 Compose 点击回调", requested)
         val after = store.snapshot()
@@ -38,6 +43,26 @@ class ListenerHealthActionTest {
             "重绑结果必须回填 requested/request_failed",
             after.lastRebindResult == "requested" || after.lastRebindResult == "request_failed"
         )
+    }
+
+    @Test
+    fun `耗尽时立即重绑复位计数而非继续累加`() {
+        val store = freshStore()
+        // 预置到耗尽态：模拟退避序列已跑完、落入 ALERT 的场景
+        repeat(ListenerHealthMonitor.MAX_ATTEMPTS) {
+            store.recordRebindAttempt(100L + it, 200L + it, "requested")
+        }
+        assertTrue(store.snapshot().rebindAttempts >= ListenerHealthMonitor.MAX_ATTEMPTS)
+
+        val requested = ListenerHealthCoordinator.requestRebindNow(context, "unit_test")
+        assertTrue(requested)
+        val after = store.snapshot()
+        assertEquals(
+            "用户点击必须复位为新一轮的第 1 次，否则点完立刻又回 ALERT，用户感觉按钮无效",
+            1,
+            after.rebindAttempts
+        )
+        assertEquals("复位后锚点应重新起算为非 0", true, after.attemptsWindowStartAt > 0L)
     }
 
     @Test

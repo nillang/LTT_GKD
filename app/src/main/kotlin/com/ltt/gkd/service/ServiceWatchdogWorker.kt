@@ -151,10 +151,12 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
      * 历史做法是“instance 为空 → requestRebind → 3 秒再看 instance → 发通知”，在 ColorOS 上
      * requestRebind 成功 0 次，且 instance 可能残留导致误判健康。现在由协调器用
      * “系统 enabled + activeNotifications() 探针 + 持久化退避”统一判定，这里只负责触发。
+     *
+     * 功能开关判断已收敛进 [ListenerHealthCoordinator.check]（关闭时顺带撤销常驻告警
+     * 并取消闹钟）；此处不再重复判断，否则提前 return 会让收尾兜底永远走不到。
      */
     private suspend fun checkNotificationListener(ctx: Context) { // 通知监听掉绑检查
-        if (!App.get().settings.notificationEnabled.first()) return // 功能未启用，不打扰
-        ListenerHealthCoordinator.check(ctx, "watchdog") // 统一健康检查（内部含调度与告警）
+        ListenerHealthCoordinator.check(ctx, "watchdog") // 统一健康检查（内部含开关判定/调度/告警/收尾）
     }
 
     /** AccessibilityManager 运行时已启用服务列表中是否包含本服务（真正绑定成功的标志）。 */

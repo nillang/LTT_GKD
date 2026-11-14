@@ -124,6 +124,9 @@ object Logger {
     fun e(msg: String, t: Throwable? = null) {
         val entry = LogEntry(seq.incrementAndGet(), System.currentTimeMillis(), Level.E, format(msg, t))
         addToMemBuffer(entry)
+        // 本路径不走 emit（需同步落盘），必须单独镜像：崩溃级日志是排障最需要的信息，
+        // 且 ctx 为空时会改走 writeChannel，而消费循环只落盘不镜像，两条路都要覆盖
+        toLogcat(entry)
         val ctx = appContext
         if (ctx == null) {
             writeChannel.trySend(entry)
@@ -221,7 +224,31 @@ object Logger {
     private fun emit(level: Level, msg: String, t: Throwable?) {
         val entry = LogEntry(seq.incrementAndGet(), System.currentTimeMillis(), level, format(msg, t))
         addToMemBuffer(entry)
+        toLogcat(entry)
         if (writeChannel.trySend(entry).isFailure) reportDrop()
+    }
+
+    /**
+     * 同步镜像到 logcat（adb 侧可观测性）。
+     *
+     * release 包不可 run-as、私有目录 adb 读不到，logcat 是唯一无需人工导出诊断包
+     * 就能用 `adb logcat -s LTT_GKD` 实时观测的通道。
+     * 级别映射 I/W/E → Log.i/w/e、V/D → Log.v/d；V/D 的调用点已由 [verbose] 守卫，
+     * 开关关闭时根本不会走到 [emit]，因此这里无需再判开关（避免二次读取开销）。
+     * 隐私：内容与落盘日志同源，调用方须先经 [PrivacyRedaction] 摘要，不含通知正文/Token。
+     */
+    private fun toLogcat(entry: LogEntry) {
+        try {
+            when (entry.level) {
+                Level.V -> Log.v(TAG, entry.message)
+                Level.D -> Log.d(TAG, entry.message)
+                Level.I -> Log.i(TAG, entry.message)
+                Level.W -> Log.w(TAG, entry.message)
+                Level.E -> Log.e(TAG, entry.message)
+            }
+        } catch (_: Throwable) {
+            // 镜像失败静默忽略：logcat 是辅助通道，不能反向影响主日志落盘与业务
+        }
     }
 
     /** 队列满时计数，并每 [DROP_REPORT_INTERVAL_MS] 落一条 W 汇总，避免丢弃完全不可见。 */
@@ -234,6 +261,8 @@ object Logger {
         }
         val summary = LogEntry(seq.incrementAndGet(), now, Level.W, "日志队列已满，累计丢弃 $count 条")
         addToMemBuffer(summary)
+        // 先镜像再判 ctx：ctx 为空时下面会提前 return，丢弃告警就再也看不到了
+        toLogcat(summary)
         val ctx = appContext ?: return
         fileLock.withLock { writeEntry(ctx, summary) }
     }

@@ -22,7 +22,14 @@ data class ListenerHealthSnapshot(
     val lastDeliveryAt: Long,
     val lastCheckAt: Long,
     val lastAlertAt: Long,
-    val lastRebindResult: String
+    val lastRebindResult: String,
+    /**
+     * 本轮退避计数的起算时间；0 表示本轮尚未发起过重绑。
+     *
+     * 独立于 [lastDisconnectedAt]：重启后监听若从未绑定成功，系统不会回调
+     * onListenerDisconnected，断连时间可能是 0 或陈旧值，不能作为衰减判据。
+     */
+    val attemptsWindowStartAt: Long = 0L
 )
 
 /**
@@ -49,17 +56,22 @@ class ListenerHealthStore private constructor(context: Context) {
             lastDeliveryAt = prefs.getLong(KEY_LAST_DELIVERY, 0L),
             lastCheckAt = prefs.getLong(KEY_LAST_CHECK, 0L),
             lastAlertAt = prefs.getLong(KEY_LAST_ALERT, 0L),
-            lastRebindResult = prefs.getString(KEY_LAST_REBIND_RESULT, "") ?: ""
+            lastRebindResult = prefs.getString(KEY_LAST_REBIND_RESULT, "") ?: "",
+            attemptsWindowStartAt = prefs.getLong(KEY_ATTEMPTS_WINDOW_START, 0L)
         )
     }
 
+    /** 系统绑定成功：退避序列与计数锚点必须成对复位，否则下一轮掉线不会重新快速抢占。 */
     fun recordConnected(now: Long) {
-        prefs.edit()
-            .putLong(KEY_LAST_CONNECTED, now)
-            .putInt(KEY_REBIND_ATTEMPTS, 0)
-            .putLong(KEY_NEXT_REBIND, 0L)
-            .putString(KEY_LAST_REBIND_RESULT, "connected")
-            .apply()
+        synchronized(LOCK) {
+            prefs.edit()
+                .putLong(KEY_LAST_CONNECTED, now)
+                .putInt(KEY_REBIND_ATTEMPTS, 0)
+                .putLong(KEY_NEXT_REBIND, 0L)
+                .putLong(KEY_ATTEMPTS_WINDOW_START, 0L)
+                .putString(KEY_LAST_REBIND_RESULT, "connected")
+                .apply()
+        }
     }
 
     /** 读旧值再自增，必须与其它读改写操作共用同一把锁（实例由 [of] 每次新建，不能用实例锁）。 */
@@ -86,22 +98,38 @@ class ListenerHealthStore private constructor(context: Context) {
         prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
     }
 
-    /** 读旧计数再自增，与 [snapshot] 共用锁保证退避次数不丢。 */
-    fun recordRebindAttempt(nextAt: Long, result: String) {
+    /**
+     * 读旧计数再自增，与 [snapshot] 共用锁保证退避次数不丢。
+     *
+     * 锚点为 0 时以本次时间为起算点；已起算则保留原值（衰减窗口必须覆盖整轮序列）。
+     */
+    fun recordRebindAttempt(now: Long, nextAt: Long, result: String) {
         synchronized(LOCK) {
-            prefs.edit()
+            val editor = prefs.edit()
                 .putInt(KEY_REBIND_ATTEMPTS, prefs.getInt(KEY_REBIND_ATTEMPTS, 0) + 1)
                 .putLong(KEY_NEXT_REBIND, nextAt)
                 .putString(KEY_LAST_REBIND_RESULT, result)
-                .apply()
+            if (prefs.getLong(KEY_ATTEMPTS_WINDOW_START, 0L) == 0L) {
+                editor.putLong(KEY_ATTEMPTS_WINDOW_START, now)
+            }
+            editor.apply()
         }
     }
 
+    /**
+     * 退避计数与锚点成对复位（系统绑定成功、探针恢复健康、或计数超衰减窗口时调用）。
+     *
+     * 两者必须一起清：只清计数会让下一次 [recordRebindAttempt] 沿用旧锚点，
+     * 于是衰减窗口立刻再次满足，退避序列永远停在第一次的 30 秒，快速抢占能力名存实亡。
+     */
     fun clearBackoff() {
-        prefs.edit()
-            .putInt(KEY_REBIND_ATTEMPTS, 0)
-            .putLong(KEY_NEXT_REBIND, 0L)
-            .apply()
+        synchronized(LOCK) {
+            prefs.edit()
+                .putInt(KEY_REBIND_ATTEMPTS, 0)
+                .putLong(KEY_NEXT_REBIND, 0L)
+                .putLong(KEY_ATTEMPTS_WINDOW_START, 0L)
+                .apply()
+        }
     }
 
     fun recordAlert(now: Long) {
@@ -124,6 +152,7 @@ class ListenerHealthStore private constructor(context: Context) {
         private const val KEY_LAST_CHECK = "last_check_at"
         private const val KEY_LAST_ALERT = "last_alert_at"
         private const val KEY_LAST_REBIND_RESULT = "last_rebind_result"
+        private const val KEY_ATTEMPTS_WINDOW_START = "attempts_window_start_at"
 
         fun of(context: Context): ListenerHealthStore = ListenerHealthStore(context)
     }

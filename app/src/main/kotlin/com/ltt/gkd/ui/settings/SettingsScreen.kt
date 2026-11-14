@@ -103,6 +103,8 @@ fun SettingsScreen( // 设置主组件
 ) {
     val vm = remember(settings) { SettingsViewModel(settings) } // R-M10：页面状态/动作统一由 ViewModel 承担
     DisposableEffect(vm) { onDispose { vm.close() } } // 页面销毁时取消 ViewModel 自建作用域
+    // 关闭通知过滤时需要立即收尾（撤销常驻告警 + 取消闹钟），故本页需要 Context
+    val ctx = LocalContext.current // 当前上下文（applicationContext 由被调方自行取用）
     val ocr by vm.ocrEnabled.collectAsState(initial = true) // OCR 兜底
     val sub by vm.subscriptionEnabled.collectAsState(initial = false) // 订阅开关
     val skipNoti by vm.skipNotificationEnabled.collectAsState(initial = false) // 跳过通知
@@ -254,7 +256,15 @@ fun SettingsScreen( // 设置主组件
                     title = "通知管理",
                     subtitle = if (notiMgr) "过滤开启中" else "已授权，过滤未开启", // 副标题（授权与开关状态分开表达）
                     checked = notiMgr, // 开关状态
-                    onCheckedChange = { v -> vm.setNotificationManagerEnabled(v) } // 直接写开关（已授权无需跳转）
+                    // 关闭时立即收尾：告警是不可滑除的常驻通知，靠兜底路径最长要等
+                    // 30 分钟后的闹钟才会撤销，用户会以为"关了没用"
+                    onCheckedChange = { v ->
+                        vm.setNotificationManagerEnabled(v) // 直接写开关（已授权无需跳转）
+                        if (!v) {
+                            com.ltt.gkd.notification.health.ListenerHealthCoordinator
+                                .onFeatureDisabled(ctx.applicationContext) // 撤销常驻告警 + 取消闹钟
+                        }
+                    }
                 )
                 CardDivider() // 分隔线
                 ClickItem( // 过滤详情页入口
