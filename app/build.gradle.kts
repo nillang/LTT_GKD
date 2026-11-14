@@ -68,6 +68,10 @@ android {
         applicationId = "com.ltt.gkd"
         minSdk = 26
         targetSdk = 35
+        // §5.60 包体治理：仅打包 arm64-v8a——ML Kit OCR 模型单份 9.5MB，4 份 ABI 重复打包
+        // 虚增 27MB；实测（2026-11-14）过滤后 APK 42.94MB → 15.74MB（-63.4%）。
+        // 代价：x86/x86_64 模拟器与 32 位旧机无法安装；项目为真机个人工具，两台现役设备均为 arm64。
+        ndk { abiFilters += "arm64-v8a" }
         // androidTest 运行器：androidTest 目录已有 3 个仪器测试（§5.57 发现此前缺失该配置导致无法运行）
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 仪器测试挂到 release 变体：日常装机是 release 签名，同签名才能覆盖安装不丢数据
