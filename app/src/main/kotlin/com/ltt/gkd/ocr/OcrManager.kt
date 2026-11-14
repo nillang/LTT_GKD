@@ -102,14 +102,18 @@ class OcrManager(
     private val ocrIntervalMs = 2000L // 同一应用两次 OCR 的最小间隔，避免高频截图耗电
     private val screenshotTimeoutMs = 2000L // 截图超时上限（§5.38 A1：个别 ROM takeScreenshot 不回调导致协程挂死）
     private val recognizeTimeoutMs = 3000L // 识别超时上限（§5.38 A1：MLKit 偶发卡住不返回）
-    // §5.39 B1：角部优先识别的裁剪比例——跳过按钮最常见于右上角，先裁小图识别更快更准，
-    // 未命中再回退全屏；比例取"右侧 25% 宽 × 顶部 35% 高"覆盖绝大多数角标位置
+    // §5.39 B1 + §5.61：角部优先识别的裁剪比例——右上/右下两个角都裁小图优先识别，
+    // 未命中再回退全屏；比例取"右侧 25% 宽 × 上/下 35% 高"覆盖绝大多数角标位置
     private val cornerWidthRatio = 0.25f // 角部宽度占全屏宽比例
     private val cornerHeightRatio = 0.35f // 角部高度占全屏高比例
     // in-flight 去重：一次 OCR（截图+识别）未结束时跳过新请求，杜绝重叠 takeScreenshot
     private val inFlight = AtomicBoolean(false) // 是否有 OCR 正在进行
-    // 每次开屏只做一次全屏识别：角部失败后不再反复全屏，显著降低 OCR 次数与耗电
-    private val fullScreenDone = AtomicBoolean(false) // 本次打开是否已做过全屏识别
+    // §5.61：全屏识别配额从 1 次放宽到 2 次——旧实现"每次打开仅一次"，
+    // 若第一次扫在广告渲染完成之前（实测广告常延迟 3-4 秒出现），右下角等
+    // 角部覆盖不到的位置就彻底失去机会（vivo 商城实测漏跳）。
+    // 配额 2 次既给了"补扫"机会，又把每次开屏的额外全屏开销限制在最多一次。
+    private val maxFullScreenPerLaunch = 2 // 每次打开最多全屏识别次数
+    private val fullScreenUsedInLaunch = AtomicInteger(0) // 本次打开已用的全屏配额
     private val triggerCount = AtomicInteger(0) // OCR 触发次数（含角部路径）
     private val fullScreenCount = AtomicInteger(0) // 全屏识别次数
     private val hitCount = AtomicInteger(0) // 命中次数
@@ -177,11 +181,15 @@ class OcrManager(
             }
             val bitmap = (capture as CaptureOutcome.Success).bitmap // 成功截图
             try { // 保证全屏 bitmap 在 finally 中被统一回收
-                // ---------- §5.39 B1：两级识别（角部优先 → 全屏回退） ----------
-                // 第一级：裁右上角小图识别（跳过按钮最常见位置；小图识别快、文字占比大、干扰少）
+                // ---------- §5.39 B1 + §5.61：三级识别（右上 → 右下 → 全屏回退） ----------
+                // 第一/二级：依次裁右上、右下两个角部小图识别（跳过按钮最常见位置；
+                // 小图识别快、文字占比大、干扰少）。双角设计让右下角广告获得与右上
+                // 相同的多次尝试机会，不再只依赖"每次打开一次"的全屏识别。
                 var hit: Pair<Rule, Point>? = null // 命中的 (规则, 全屏坐标)
-                val corner = cropTopRight(bitmap) // 裁出右上角小图
-                if (corner != null) { // 裁剪成功
+                var cornerTried = false // 本次是否成功裁剪并识别过任一角部（用于回退日志）
+                for (region in OcrRegions.corners(bitmap.width, bitmap.height, cornerWidthRatio, cornerHeightRatio)) {
+                    val corner = cropRegion(bitmap, region) ?: continue // 裁剪失败跳过该角
+                    cornerTried = true // 至少尝试过一次角部识别
                     try { // 保证角部小图被回收
                         val cornerText = try { // 识别角部小图，捕获异常
                             recognizeText(corner) // MLKit 识别
@@ -194,18 +202,21 @@ class OcrManager(
                         val cornerHit = cornerText?.let { firstHit(it, rules) } // 在角部文字中找关键词
                         if (cornerHit != null) { // 角部直接命中
                             val (rule, p) = cornerHit // 解构角部命中结果（坐标相对角部小图）
-                            // 关键：角部小图坐标 → 全屏坐标平移（X 加左侧被裁掉宽度；顶部未裁 Y 无偏移）
-                            hit = rule to Point(p.x + (bitmap.width - corner.width), p.y) // 平移到全屏屏幕坐标
-                            Logger.d("OCR 角部优先命中") // 记录角部命中路径
+                            // 角部小图坐标 → 全屏坐标平移：X 加左侧被裁宽度，Y 加上方被裁高度
+                            // （右上角 top=0，右下角 top=fullHeight-ch，公式对两者通用）
+                            hit = rule to Point(p.x + region.left, p.y + region.top) // 平移到全屏屏幕坐标
+                            Logger.d("OCR 角部优先命中（left=${region.left}, top=${region.top}）") // 记录命中角
                         }
                     } finally {
                         if (!corner.isRecycled) corner.recycle() // 回收角部小图
                     }
+                    if (hit != null) break // 命中即停止后续角部识别
                 }
-                // 第二级：角部未命中 → 回退全屏识别（每次打开最多一次，并降采样降低 ML 开销）
+                // 第三级：角部未命中 → 回退全屏识别（§5.61 每次打开最多 maxFullScreenPerLaunch 次）
                 var fullText: Text? = null // 全屏识别结果（用于样本摘要）
-                if (hit == null && allowFullScreen && fullScreenDone.compareAndSet(false, true)) { // 本次打开首次且允许全屏
-                    if (corner != null) Logger.d("OCR 角部未命中，回退全屏识别") // 记录回退
+                val used = if (hit == null && allowFullScreen) fullScreenUsedInLaunch.incrementAndGet() else Int.MAX_VALUE
+                if (hit == null && allowFullScreen && used <= maxFullScreenPerLaunch) { // 配额内且允许全屏
+                    if (cornerTried) Logger.d("OCR 角部未命中，回退全屏识别（第 $used 次）") // 记录回退
                     fullScreenCount.incrementAndGet() // 计数：全屏识别
                     val scaled = scaleForOcr(bitmap) // 按最大宽度降采样
                     try { // 保证缩略图回收
@@ -228,7 +239,8 @@ class OcrManager(
                         if (scaled.owned && !scaled.bitmap.isRecycled) scaled.bitmap.recycle() // 只回收自建缩略图
                     }
                 } else if (hit == null && allowFullScreen) {
-                    Logger.d("OCR 本次打开已做过全屏识别，跳过重复全屏") // 一次打开只全屏一次
+                    // 配额已用完：记录剩余机会，便于排查"扫早了"导致的漏跳
+                    Logger.d("OCR 本次打开全屏配额已用完（$maxFullScreenPerLaunch 次），跳过重复全屏") // §5.61
                 }
                 if (hit == null) { // 两级均未命中
                     val sample = PrivacyRedaction.summary(fullText?.text) // 只记长度+哈希，不落识别原文
@@ -447,25 +459,21 @@ class OcrManager(
     }
 
     /**
-     * 裁剪全屏截图的右上角区域（§5.39 B1）。
+     * 按区域裁剪全屏截图（§5.39 B1 → §5.61 支持右上/右下双角）。
      *
-     * 跳过按钮最常见于右上角；裁出小图优先识别：小图识别更快，且"跳过"文字
-     * 在小图中占比更大、干扰文字更少。调用方负责回收返回的 Bitmap。
+     * 裁出小图优先识别：小图识别更快，且"跳过"文字在小图中占比更大、干扰文字更少。
+     * 调用方负责回收返回的 Bitmap。
      *
-     * @return 右上角小图（宽 [cornerWidthRatio] × 高 [cornerHeightRatio]）；
-     *         全屏尺寸异常或裁剪失败返回 null（调用方自然回退全屏识别）
+     * @param full 全屏截图
+     * @param region 目标区域（由 [OcrRegions.corners] 计算，坐标相对全屏）
+     * @return 区域小图；裁剪失败（含 OOM）返回 null（调用方自然跳过该区域）
      */
-    private fun cropTopRight(full: Bitmap): Bitmap? { // 内部：裁剪右上角
-        val w = full.width // 全屏宽
-        val h = full.height // 全屏高
-        if (w <= 0 || h <= 0) return null // 尺寸异常直接返回 null
-        val cw = (w * cornerWidthRatio).toInt().coerceIn(1, w) // 角部宽（至少 1px，不超屏宽）
-        val ch = (h * cornerHeightRatio).toInt().coerceIn(1, h) // 角部高（至少 1px，不超屏高）
+    private fun cropRegion(full: Bitmap, region: OcrRegions.Region): Bitmap? { // 内部：按区域裁剪
         return try { // 裁剪并捕获异常
-            Bitmap.createBitmap(full, w - cw, 0, cw, ch) // 从右上角（x=w-cw, y=0）裁出
+            Bitmap.createBitmap(full, region.left, region.top, region.width, region.height) // 按区域裁出
         } catch (e: Exception) { // 裁剪失败（含 OOM 等）
-            Logger.w("OCR 角部裁剪失败", e) // 打 warn 日志
-            null // 返回 null，调用方回退全屏识别
+            Logger.w("OCR 角部裁剪失败（left=${region.left}, top=${region.top}）", e) // 打 warn 日志
+            null // 返回 null，调用方跳过该区域
         }
     }
 
@@ -488,7 +496,7 @@ class OcrManager(
      */
     fun resetThrottle() { // 入口：重置 OCR 节流
         lastOcrTimeByPkg.clear() // 清空所有包名的上次 OCR 时间戳
-        fullScreenDone.set(false) // 新一次打开允许一次全屏识别
+        fullScreenUsedInLaunch.set(0) // 新一次打开重置全屏配额（§5.61：每次打开最多 2 次）
     }
 
     /**

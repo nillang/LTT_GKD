@@ -26,4 +26,32 @@ object GestureBounds {
         if (width <= 0 || height <= 0) return false
         return x >= 0f && y >= 0f && x < width && y < height
     }
+
+    /** 容器判定阈值：宽占屏比。超过该比例视为卡片/容器而非按钮。 */
+    const val MAX_WIDTH_RATIO = 0.85f
+
+    /** 容器判定阈值：高占屏比。 */
+    const val MAX_HEIGHT_RATIO = 0.35f
+
+    /**
+     * 目标尺寸是否"过大"（视作卡片/容器而非广告按钮）。
+     *
+     * 广告"跳过/关闭"按钮通常很小；整张商品卡片、banner、列表项往往接近全屏宽且有相当高度，
+     * 冒泡点击它们会触发页面跳转（误点）。
+     *
+     * 纯函数：只做比例判断，便于 JVM 单测覆盖边界（§5.61 从 GestureSimulator 抽出）。
+     *
+     * @param width 目标宽（像素）
+     * @param height 目标高（像素）
+     * @param screenWidth 屏幕宽（像素）
+     * @param screenHeight 屏幕高（像素）
+     * @return 宽占比 ≥ [MAX_WIDTH_RATIO] 且 高占比 ≥ [MAX_HEIGHT_RATIO] 时返回 true
+     */
+    fun tooLarge(width: Int, height: Int, screenWidth: Int, screenHeight: Int): Boolean {
+        if (width <= 0 || height <= 0) return false // 无尺寸不判定为容器（交由上游处理）
+        if (screenWidth <= 0 || screenHeight <= 0) return false // 屏幕尺寸异常不拦截
+        val wRatio = width.toFloat() / screenWidth // 宽占屏比
+        val hRatio = height.toFloat() / screenHeight // 高占屏比
+        return wRatio >= MAX_WIDTH_RATIO && hRatio >= MAX_HEIGHT_RATIO // 双条件同时满足才算容器
+    }
 }
