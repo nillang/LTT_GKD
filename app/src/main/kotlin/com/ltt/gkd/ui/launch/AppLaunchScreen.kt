@@ -1,9 +1,11 @@
 ﻿package com.ltt.gkd.ui.launch
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -33,16 +36,20 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ltt.gkd.data.app.WhitelistStore
 import com.ltt.gkd.data.launch.AppLaunchRecord
 import com.ltt.gkd.data.launch.AppLaunchStore
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,18 +61,24 @@ import java.util.Locale
  * - 已跳过：成功跳过了广告（主色徽章）
  * - 未跳过：有专属规则但未跳过（红色徽章）
  * - 无广告：无专属规则（灰色徽章）
+ * - 白名单：应用在白名单内，本次未参与跳过（§5.63，行尾提供「加入跳过」快捷按钮）
  *
  * @param launchHistory 应用打开记录存储，提供记录流与清空能力。
+ * @param whitelist 应用白名单存储（§5.63：快捷按钮直接移出白名单 = 加入跳过名单）。
  * @param onBack 点击返回按钮回调。
  */
 @OptIn(ExperimentalMaterial3Api::class) // 启用实验性 Material3 API
 @Composable // 标记为 Composable
 fun AppLaunchScreen( // 应用打开记录主组件
     launchHistory: AppLaunchStore, // 打开记录存储
+    whitelist: WhitelistStore, // 白名单存储（快捷加入跳过）
     onBack: () -> Unit // 返回回调
 ) {
     val vm = remember(launchHistory) { AppLaunchViewModel(launchHistory) } // R-M10：状态/动作由 ViewModel 承担
     val records by vm.records.collectAsState() // 收集记录流
+    val whitelistSet by whitelist.whitelist.collectAsState() // 当前白名单集合（快捷操作后实时刷新按钮）
+    val scope = rememberCoroutineScope() // 快捷操作协程作用域
+    val context = LocalContext.current // Toast 用上下文
     var showClearDialog by remember { mutableStateOf(false) } // 是否显示清空对话框
 
     if (showClearDialog) { // 显示清空确认对话框
@@ -119,7 +132,20 @@ fun AppLaunchScreen( // 应用打开记录主组件
                 verticalArrangement = Arrangement.spacedBy(8.dp) // 项间距
             ) {
                 items(records, key = { "${it.packageName}_${it.timestamp}" }) { rec -> // 逐条渲染
-                    LaunchRecordRow(rec) // 单条记录行
+                    LaunchRecordRow( // 单条记录行
+                        rec = rec, // 记录数据
+                        whitelisted = rec.packageName in whitelistSet, // 当前是否仍在白名单（实时）
+                        onAddToSkip = { // §5.63：一键移出白名单 = 加入跳过名单
+                            scope.launch { // 异步写白名单（DataStore）
+                                whitelist.remove(rec.packageName) // 移出白名单，后续打开即参与跳过
+                                Toast.makeText( // 明确结果反馈，避免"点了没反应"
+                                    context, // 上下文
+                                    "已将「${rec.appName}」加入跳过名单，下次打开生效", // 提示文案
+                                    Toast.LENGTH_SHORT // 短提示
+                                ).show()
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -127,12 +153,18 @@ fun AppLaunchScreen( // 应用打开记录主组件
 }
 
 /**
- * 单条打开记录行：应用名 + 状态徽章 + 时间 + 包名。
+ * 单条打开记录行：应用名 + 状态徽章 + 时间 + 包名；白名单应用附「加入跳过」快捷按钮。
  *
  * @param rec 打开记录。
+ * @param whitelisted 该应用当前是否仍在白名单（决定快捷按钮是否展示）。
+ * @param onAddToSkip 点击「加入跳过」回调（移出白名单）。
  */
 @Composable // 标记为 Composable
-private fun LaunchRecordRow(rec: AppLaunchRecord) { // 单条记录行组件
+private fun LaunchRecordRow( // 单条记录行组件
+    rec: AppLaunchRecord, // 记录数据
+    whitelisted: Boolean, // 当前是否仍在白名单
+    onAddToSkip: () -> Unit // 加入跳过回调
+) {
     Surface( // 卡片容器
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -199,6 +231,21 @@ private fun LaunchRecordRow(rec: AppLaunchRecord) { // 单条记录行组件
                     )
                 }
             }
+            // §5.63：白名单应用一键加入跳过——不必再去应用列表逐个搜索
+            if (whitelisted) { // 仅当前仍在白名单时展示（点击后随白名单流自动消失）
+                TextButton( // 行尾小型文本按钮
+                    onClick = onAddToSkip, // 移出白名单
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp) // 收紧内边距，避免撑高行
+                ) {
+                    Icon( // 跳过语义图标
+                        Icons.Filled.SkipNext, // 跳过图标
+                        contentDescription = null, // 文案已表达语义
+                        modifier = Modifier.size(16.dp) // 小图标
+                    )
+                    Spacer(Modifier.width(2.dp)) // 图标与文字间距
+                    Text("加入跳过", fontSize = 11.sp) // 按钮文案
+                }
+            }
         }
     }
 }
@@ -231,16 +278,18 @@ private fun statusLabel(status: String): String = when (status) { // 按状态�
     AppLaunchStore.STATUS_NO_AD_CONFIRMED -> "无广告" // 确认无广告
     AppLaunchStore.STATUS_UNKNOWN -> "无法判断" // 无规则/控件树为空
     AppLaunchStore.STATUS_UNDETERMINED -> "待定" // 尚未写入结论
+    AppLaunchStore.STATUS_WHITELISTED -> "白名单" // 白名单内未参与跳过（§5.63）
     AppLaunchStore.STATUS_NO_AD -> "无广告(旧)" // 旧口径历史记录
     else -> status // 未知状态原样展示
 }
 
-/** 状态 → 颜色映射：跳过用主色，未跳过用错误色，无法判断用第三色，其余描边灰。 */
+/** 状态 → 颜色映射：跳过用主色，未跳过用错误色，无法判断用第三色，白名单/其余用描边灰。 */
 @Composable // 标记为 Composable（内部访问 MaterialTheme.colorScheme）
 private fun statusColor(status: String): Color = when (status) { // 按状态返回颜色
     AppLaunchStore.STATUS_SKIPPED -> MaterialTheme.colorScheme.primary // 主色
     AppLaunchStore.STATUS_NOT_SKIPPED -> MaterialTheme.colorScheme.error // 错误色
     AppLaunchStore.STATUS_UNKNOWN -> MaterialTheme.colorScheme.tertiary // 无法判断
+    AppLaunchStore.STATUS_WHITELISTED -> MaterialTheme.colorScheme.secondary // 白名单：次要色（区别于"无广告"灰）
     else -> MaterialTheme.colorScheme.outline // 灰色
 }
 

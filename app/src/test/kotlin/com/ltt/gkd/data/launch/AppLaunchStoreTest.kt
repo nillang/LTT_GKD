@@ -65,6 +65,26 @@ class AppLaunchStoreTest {
         assertEquals("历史记录仍需保留", 1, store.records.value.count { it.packageName == "com.old" })
     }
 
+    @Test
+    fun `白名单应用打开记录写入白名单状态并落盘`() { // §5.63
+        val store = AppLaunchStore(context)
+        store.onWhitelisted("主题", "com.bbk.theme")
+        val rec = awaitRecord(store, "com.bbk.theme")
+        assertEquals(AppLaunchStore.STATUS_WHITELISTED, rec.status)
+        assertEquals("主题", rec.appName)
+        awaitFileContains(AppLaunchStore.STATUS_WHITELISTED) // 内存先更新，落盘在协程内随后完成
+    }
+
+    @Test
+    fun `白名单记录可被后续跳过结论覆盖`() { // §5.63：用户一键加入跳过后再次打开
+        val store = AppLaunchStore(context)
+        store.onWhitelisted("主题", "com.bbk.theme")
+        awaitRecord(store, "com.bbk.theme")
+        store.markSkipped("com.bbk.theme", "主题")
+        val rec = awaitRecord(store, "com.bbk.theme") { it.status == AppLaunchStore.STATUS_SKIPPED }
+        assertEquals(AppLaunchStore.STATUS_SKIPPED, rec.status)
+    }
+
     private fun awaitRecord(
         store: AppLaunchStore,
         pkg: String,
@@ -75,5 +95,14 @@ class AppLaunchStoreTest {
             Thread.sleep(50L)
         }
         throw AssertionError("5 秒内未产生该包名记录：$pkg")
+    }
+
+    /** 轮询等待记录文件出现目标内容（追加写盘与内存更新是两步）。 */
+    private fun awaitFileContains(text: String) {
+        repeat(100) {
+            if (launchFile.readText().contains(text)) return
+            Thread.sleep(50L)
+        }
+        throw AssertionError("5 秒内未写入文件：$text")
     }
 }

@@ -262,6 +262,36 @@ class WindowEventProcessor(
     }
 
     /**
+     * 记录"白名单应用被打开"（§5.63）。
+     *
+     * 背景：白名单应用的事件在入口即被短路，此前完全不产生打开记录——用户在
+     * 「应用打开记录」里既看不到它们，也就无法顺手把误加白名单的应用放回跳过名单，
+     * 只能去应用白名单页逐个搜索。
+     *
+     * 这里只在前台切换时记一条 [AppLaunchStore.STATUS_WHITELISTED]，并同步切换状态，
+     * 保证下一次进入其它应用时冷启动判定/代数递增仍按正常节奏推进。
+     * 默认保护的关键界面（设置/桌面/权限等）不记录：它们设计上永不参与跳过，
+     * 记录出来只会得到误导性的"加入跳过"入口。
+     *
+     * @param pkg 白名单应用包名
+     */
+    private suspend fun recordWhitelistedLaunch(pkg: String) { // 记录白名单应用的打开
+        if (whitelist.isCriticalInterface(pkg)) return // 关键界面不记录（避免误导性入口）
+        val switched = lock.withLock { // 短锁：只改内存状态
+            if (pkg == lastPkg) return@withLock false // 同一应用重复事件不重复记录
+            lastPkg = pkg // 更新前台包名（保持切换语义一致）
+            pkgForegroundAt = System.currentTimeMillis() // 记录进入前台时间
+            skippedThisLaunch = false // 新一次进入，重置"已跳过"
+            launchGeneration++ // 代数递增：旧在途动作失效
+            true // 标记发生切换
+        }
+        if (switched) { // 仅切换时落一条记录
+            launchStore.onWhitelisted(resolveAppName(pkg), pkg) // 写入"白名单"状态的打开记录
+            Logger.d("切换到 $pkg（白名单）") // 记录 debug 日志
+        }
+    }
+
+    /**
      * 统一复扫排程出口（§5.37/§5.38）。
      *
      * 由 [handle] 在完整处理一轮（含锁外 OCR）后调用；跳过成功或窗口已过时自然不排程。
@@ -335,6 +365,7 @@ class WindowEventProcessor(
             }
             SkipOrchestrator.IgnoreReason.WHITELIST -> { // 白名单
                 Logger.d("$pkg 在白名单内，跳过处理") // 记录 debug 日志
+                recordWhitelistedLaunch(pkg) // §5.63：白名单应用也记打开记录，供记录页一键加入跳过
                 return null
             }
             SkipOrchestrator.IgnoreReason.NONE -> Unit // 需要处理
