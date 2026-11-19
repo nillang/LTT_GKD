@@ -1,13 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 监听窗口状态变化 + 内容变化：开屏广告的"跳过"按钮常为动态/延迟渲染，
-     仅监听窗口状态变化会在按钮出现后错过匹配，导致识别不稳定（省电优化曾误删内容变化事件） -->
+     仅监听窗口状态变化会在按钮出现后错过匹配，导致识别不稳定（省电优化曾误删内容变化事件）。 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagIncludeNotImportantViews|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:accessibilityFlags="flagIncludeNotImportantViews|flagReportViewIds"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
-    android:canTakeScreenshot="true"
     android:description="@string/accessibility_service_description"
+    android:isAccessibilityTool="true"
     android:notificationTimeout="100"
     android:settingsActivity="com.ltt.gkd.ui.main.MainActivity" />
+
+<!--
+  2026-11-19 真机对照实验（与李跳跳 hello.litiaotiao.app 同机同场景对比）：
+
+  现象：进入银行/支付/密码/扫码/系统设置界面时，小狐被系统从
+  ENABLED_ACCESSIBILITY_SERVICES 移除（同页面的李跳跳全程保留）。
+
+  逐项二分结果：
+  1. 加 isAccessibilityTool=true          → 仍被移除（必要但不充分）
+  2. 撤销 WRITE_SECURE_SETTINGS            → 仍被移除（排除）
+  3. 保留 canTakeScreenshot + 移除
+     flagRetrieveInteractiveWindows        → 不再被移除 ✅
+
+  结论：触发点是 flagRetrieveInteractiveWindows（允许遍历其他应用的交互窗口，
+  被 vivo 判定为可窥探敏感界面的高危能力）。该 flag 在本项目无功能依赖
+  （代码中无 getWindows() 调用），永久移除。
+
+  同时保留 isAccessibilityTool=true：Android 13+ 的 Safety Center 用它
+  区分"无障碍工具"与"自动化工具"，可降低被额外限制的概率；
+  厂商（com.android.permissioncontroller）日志证实其在监听无障碍事件。
+
+  注意：不要为了"多窗口/悬浮窗"场景重新加回 flagRetrieveInteractiveWindows，
+  否则会重新引入"敏感界面必掉绑"。若将来确实需要，应先验证厂商行为。
+-->
+

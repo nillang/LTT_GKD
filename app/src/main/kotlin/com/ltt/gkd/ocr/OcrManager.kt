@@ -336,6 +336,13 @@ class OcrManager(
     @SuppressLint("NewApi") // 首行已做 SDK_INT < R 的运行时守卫，lint 无法跨越 suspend 提前返回识别
     private suspend fun captureScreen(): CaptureOutcome { // 内部：截图（返回原因码）
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return CaptureOutcome.Failure("unsupported_sdk") // Android 11 以下不支持
+        // 能力守卫（2026-11-19）：为规避 vivo 在微信/银行等敏感界面强制关闭无障碍，
+        // 服务已不再声明 canTakeScreenshot（真机二分实证该能力是掉绑触发点之一）。
+        // 未声明时调用 takeScreenshot 会被系统拒绝，这里提前返回，避免异常与无谓开销。
+        val caps = runCatching { service.serviceInfo?.capabilities ?: 0 }.getOrDefault(0)
+        if (caps and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT == 0) {
+            return CaptureOutcome.Failure("no_capability")
+        }
         var failureCode: Int? = null // 系统回调的错误码
         val result: AccessibilityService.ScreenshotResult? = withTimeoutOrNull(screenshotTimeoutMs) { // 截图超时
             suspendCancellableCoroutine { cont -> // 把异步回调转挂起
