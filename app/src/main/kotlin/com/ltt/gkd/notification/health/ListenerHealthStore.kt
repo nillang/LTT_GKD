@@ -29,7 +29,15 @@ data class ListenerHealthSnapshot(
      * 独立于 [lastDisconnectedAt]：重启后监听若从未绑定成功，系统不会回调
      * onListenerDisconnected，断连时间可能是 0 或陈旧值，不能作为衰减判据。
      */
-    val attemptsWindowStartAt: Long = 0L
+    val attemptsWindowStartAt: Long = 0L,
+    /**
+     * 连续"系统已启用但实例不存在"的检查次数。
+     *
+     * vivo 实测：`FORCE STOP` 后系统 enabled 列表仍含本包，但 Live listeners 不含，
+     * requestRebind 永远失败。该计数跨检查累积到阈值即判定 FORCE_STOPPED_SUSPECT，
+     * 只有用户真正打开应用（清除 stopped 态）才能恢复。
+     */
+    val unboundStreak: Int = 0
 )
 
 /**
@@ -57,7 +65,8 @@ class ListenerHealthStore private constructor(context: Context) {
             lastCheckAt = prefs.getLong(KEY_LAST_CHECK, 0L),
             lastAlertAt = prefs.getLong(KEY_LAST_ALERT, 0L),
             lastRebindResult = prefs.getString(KEY_LAST_REBIND_RESULT, "") ?: "",
-            attemptsWindowStartAt = prefs.getLong(KEY_ATTEMPTS_WINDOW_START, 0L)
+            attemptsWindowStartAt = prefs.getLong(KEY_ATTEMPTS_WINDOW_START, 0L),
+            unboundStreak = prefs.getInt(KEY_UNBOUND_STREAK, 0)
         )
     }
 
@@ -70,6 +79,7 @@ class ListenerHealthStore private constructor(context: Context) {
                 .putLong(KEY_NEXT_REBIND, 0L)
                 .putLong(KEY_ATTEMPTS_WINDOW_START, 0L)
                 .putString(KEY_LAST_REBIND_RESULT, "connected")
+                .putInt(KEY_UNBOUND_STREAK, 0)
                 .apply()
         }
     }
@@ -136,6 +146,29 @@ class ListenerHealthStore private constructor(context: Context) {
         prefs.edit().putLong(KEY_LAST_ALERT, now).apply()
     }
 
+    /**
+     * 记录一次"系统已启用但实例不存在"的检查，返回累计连续次数。
+     *
+     * 用累加而不是单纯时间窗判断：FORCE STOP 后 enabled 一直为 true，
+     * 但系统不会回调断连，只能靠反复检查的连续性区分"瞬态绑定竞态"与"真被冻结"。
+     */
+    fun recordUnbound(): Int {
+        synchronized(LOCK) {
+            val next = prefs.getInt(KEY_UNBOUND_STREAK, 0) + 1
+            prefs.edit().putInt(KEY_UNBOUND_STREAK, next).apply()
+            return next
+        }
+    }
+
+    /** 监听已绑定或用户已撤销授权时清除连续未绑定计数。 */
+    fun clearUnbound() {
+        synchronized(LOCK) {
+            if (prefs.getInt(KEY_UNBOUND_STREAK, 0) != 0) {
+                prefs.edit().putInt(KEY_UNBOUND_STREAK, 0).apply()
+            }
+        }
+    }
+
     companion object {
         /** 进程级单锁：所有状态实例共享，保护跨实例的读改写（实例由 [of] 按需新建）。 */
         private val LOCK = Any()
@@ -153,6 +186,7 @@ class ListenerHealthStore private constructor(context: Context) {
         private const val KEY_LAST_ALERT = "last_alert_at"
         private const val KEY_LAST_REBIND_RESULT = "last_rebind_result"
         private const val KEY_ATTEMPTS_WINDOW_START = "attempts_window_start_at"
+        private const val KEY_UNBOUND_STREAK = "unbound_streak"
 
         fun of(context: Context): ListenerHealthStore = ListenerHealthStore(context)
     }

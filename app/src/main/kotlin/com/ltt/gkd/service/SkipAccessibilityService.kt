@@ -2,6 +2,7 @@ package com.ltt.gkd.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -25,7 +26,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -58,6 +62,48 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         @Volatile // 保证多线程可见性
         var instance: SkipAccessibilityService? = null // 静态服务实例引用
             private set // 外部只读
+
+        /** enableSelf 能力探测是否已完成（只探测一次，避免每次解绑都反射失败并刷堆栈）。 */
+        @Volatile
+        private var enableSelfProbed = false // 是否已探测
+
+        /** enableSelf 方法缓存；null 表示当前系统不具备该能力。 */
+        @Volatile
+        private var enableSelfMethod: java.lang.reflect.Method? = null // 反射方法缓存
+
+        /** 服务连接状态（进程内实时）。 */
+        private val _connected = MutableStateFlow(false) // 是否已连接
+
+        /**
+         * 服务连接状态流，供 UI 实时刷新"服务运行中"。
+         *
+         * 实测 vivo 从设置页开启后会经历约 10 秒的"断开→重连"窗口（14:24:18 断开，14:24:28 连上），
+         * 而首页只在 ON_RESUME 读一次系统设置，若返回时机落在这个窗口内就会一直显示"未开启"，
+         * 直到用户再次切前后台。订阅该流可让连接成功的瞬间立刻纠正 UI。
+         */
+        val connected: StateFlow<Boolean> = _connected.asStateFlow() // 对外只读状态流
+
+        /**
+         * 探测并缓存系统级 enableSelf（API 36+ 的公开方法，compileSdk 35 编译期不可见）。
+         *
+         * 实测部分 vivo 系统 sdk=37 仍无此方法（NoSuchMethodException 650 次）。
+         * 能力探测只做一次：不存在时记一条不带堆栈的 W，之后静默复用 null 结果。
+         */
+        private fun resolveEnableSelfMethod(): java.lang.reflect.Method? {
+            if (enableSelfProbed) return enableSelfMethod // 已探测直接复用
+            synchronized(this) { // 双重检查，避免并发解绑重复反射
+                if (enableSelfProbed) return enableSelfMethod
+                val method = runCatching {
+                    SkipAccessibilityService::class.java.getMethod("enableSelf") // 查找公开方法
+                }.getOrNull()
+                if (method == null) {
+                    Logger.w("enableSelf 能力探测失败（当前系统无此方法），改由看门狗告警兜底") // 只记一条
+                }
+                enableSelfMethod = method // 缓存结果（可能为 null）
+                enableSelfProbed = true // 标记已探测
+                return method
+            }
+        }
     }
 
     // 服务级协程作用域，SupervisorJob 保证子任务异常不会波及兄弟任务
@@ -81,6 +127,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
     override fun onServiceConnected() { // 入口：服务连接成功回调
         super.onServiceConnected() // 调用父类初始化
         instance = this // 置位静态实例引用
+        _connected.value = true // 通知 UI：服务已连接（首页可立即从"未开启"切到"运行中"）
         // 启动前台服务保活：Android 12+ 要求无障碍服务声明 foregroundServiceType 才能启动前台，
         // 前台服务不会被系统轻易杀掉（即使 ColorOS/OPPO 等国产 ROM 也会优先保留），
         // 配合 Manifest 中的 FOREGROUND_SERVICE_SPECIAL_USE 权限。
@@ -118,6 +165,20 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         scope.launch { // 异步重置，避免阻塞广播分发线程
             runCatching { processor.onScreenOn() }
                 .onFailure { Logger.d("屏幕亮起重置开屏检测失败", it) }
+        }
+    }
+
+    /**
+     * 内存压力回调（§5.63）。
+     *
+     * 实测进程 PSS 165MB / SwapPss 99MB，11-15 曾因 LOW_MEMORY 被系统击杀。
+     * ML Kit 识别器常驻是主要可回收项：收到内存压力即提前 close，下次 OCR 按需重建，
+     * 用几百毫秒的重建代价换进程存活（跳广告服务活着比单次 OCR 快更重要）。
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) { // 运行中低内存及更严重的等级
+            ocr?.releaseIdleRecognizer("onTrimMemory=$level") // 提前释放识别器
         }
     }
 
@@ -294,6 +355,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
      */
     override fun onUnbind(intent: Intent?): Boolean { // 入口：解绑回调
         instance = null // 清空静态引用
+        _connected.value = false // 通知 UI 重新以系统设置判断状态
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) } // 清理前台通知
         runCatching { ocr?.close() } // 关闭 OCR 资源，忽略异常
         KeepAliveOverlay.remove(this, keepAliveOverlayView) // §10.6 P2-2：移除 1px 悬浮窗（避免窗口泄漏）
@@ -320,12 +382,13 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         // §5.59 P0-1：系统级重开弹窗——服务被系统解绑（进程仍存活）时，系统直接弹
         // "重新开启"确认框，用户点一下即恢复，免进设置拨开关。
         // enableSelf 是 API 36（Android 16）才加入的公开方法，compileSdk 35 编译期不可见，
-        // 用反射调用 + SDK 守卫；进程被杀场景走不到 onUnbind（无回调），
-        // 由看门狗怀疑计时 + 告警 + fixA11y 覆盖。
-        if (Build.VERSION.SDK_INT >= 36) { // API 36+ 才有 enableSelf
-            runCatching { // 反射护栏
-                javaClass.getMethod("enableSelf").invoke(this) // 请求系统弹重开确认框（不适用时系统静默忽略）
-            }.onFailure { Logger.d("enableSelf 调用失败，依赖看门狗告警兜底", it) } // 失败仅记 debug
+        // 用一次性能力探测 + 缓存替代每次解绑的反射尝试（实测部分 sdk=37 机型根本没有此方法，
+        // 旧实现每次解绑都抛 NoSuchMethodException，5 天 650 条带堆栈日志）。
+        if (Build.VERSION.SDK_INT >= 36) { // API 36+ 才可能具备
+            resolveEnableSelfMethod()?.let { method -> // 探测一次并缓存（null 则静默跳过）
+                runCatching { method.invoke(this) } // 请求系统弹重开确认框（不适用时系统静默忽略）
+                    .onFailure { Logger.w("enableSelf 调用失败，依赖看门狗告警兜底") } // 不带堆栈，避免刷屏
+            }
         }
         return super.onUnbind(intent) // 调用父类返回结果（传入原始 intent 参数）
     }

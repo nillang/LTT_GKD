@@ -99,7 +99,8 @@ fun SettingsScreen( // 设置主组件
     onOpenNotifications: () -> Unit = {}, // 打开通知管理页（§10.3）
     onOpenListenerHealth: () -> Unit = {}, // 打开服务健康页（P0：最近连接/断连/一键重绑）
     postNotifGranted: Boolean = true, // 系统通知权限（POST_NOTIFICATIONS）是否可用
-    onRequestPostNotif: () -> Unit = {} // 请求系统通知权限
+    onRequestPostNotif: () -> Unit = {}, // 请求系统通知权限
+    onOpenKeepAliveGuide: () -> Unit = {} // 打开保活体检引导页（2026-11-19）
 ) {
     val vm = remember(settings) { SettingsViewModel(settings) } // R-M10：页面状态/动作统一由 ViewModel 承担
     DisposableEffect(vm) { onDispose { vm.close() } } // 页面销毁时取消 ViewModel 自建作用域
@@ -292,6 +293,27 @@ fun SettingsScreen( // 设置主组件
 
         // ---------- 后台保活引导 ----------
         SectionTitle("后台保活") // 分区标题
+        // 保活体检入口（2026-11-19）：把浏览器式长文收敛成"逐项检查 + 一键直达"
+        SettingsCard { // 入口卡片
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpenKeepAliveGuide() }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Filled.Checklist, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.size(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("保活体检", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "无障碍 / 通知使用权 / 电池 / 自启动逐项检查，一键直达系统页",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         // 机型自适应保活指引（2026-10-15）：按 Build.MANUFACTURER 识别品牌，
         // 提示 3/4 由写死的 ColorOS 路径改为当前机型的厂商专属路径（参考 GKD 分厂商指引）
         val keepAliveProfile = com.ltt.gkd.service.KeepAliveProfiles.current() // 当前机型品牌保活档案
@@ -310,10 +332,10 @@ fun SettingsScreen( // 设置主组件
                 // 不受标准电池豁免覆盖，是凌晨 3-6 点进程被杀的元凶，指引随品牌动态输出
                 KeepAliveTip("4", keepAliveProfile.tips.getOrElse(1) { "" }) // 保活提示 4：品牌自适应·凌晨被杀专项
                 CardDivider() // 分隔线（提示与开关区）
-                Row(verticalAlignment = Alignment.CenterVertically) { // 常驻保活开关行（§5.59 P2，GKD 同款锚点）
+                Row(verticalAlignment = Alignment.CenterVertically) { // 常驻保活开关行（§5.63 起默认开启）
                     Column(Modifier.weight(1f)) { // 文本列
                         Text("常驻保活", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("前台服务常态驻留（通知栏多条静默项），降低被清理器/主题引擎击杀概率", fontSize = 11.sp,
+                        Text("默认开启：前台服务常态驻留（通知栏多一条静默项），显著降低被清理器/主题引擎击杀概率；关闭后仅在掉绑空窗期临时驻留", fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = keepAliveAlways, onCheckedChange = { // 常驻开关

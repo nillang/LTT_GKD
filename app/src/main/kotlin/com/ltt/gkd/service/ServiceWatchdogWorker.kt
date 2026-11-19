@@ -23,6 +23,7 @@ import com.ltt.gkd.util.Logger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 
 /**
@@ -65,6 +66,15 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
     @Volatile private var lastA11yNotifyAt = 0L // 上次无障碍提醒时间（进程内去重）
     /** 上次自动修复尝试时间戳（进程内节流；进程被杀重建后重置可接受——修复失败会再次尝试）。 */
     @Volatile private var lastFixAt = 0L // 上次 fixA11y 尝试时间
+    /**
+     * 恢复通知发送前的静默确认时长（毫秒）。
+     *
+     * 实测 134 条恢复通知中 40 条在 60 秒内自愈——系统重绑竞态造成的误报。
+     * 先等 60 秒再复查一次，仍然未连接才真正打扰用户。
+     */
+    private const val RECOVER_CONFIRM_DELAY_MS = 60_000L // 恢复通知确认等待
+    /** 是否有一次"延迟确认后发通知"在途，防并发检查重复排队。 */
+    private val notifyPending = AtomicBoolean(false) // 通知排队标记
 
     /** 怀疑状态持久化文件（§5.59：进程被杀后怀疑计时必须跨进程存活，内存变量会被清零）。 */
     private const val PREFS_NAME = "watchdog_state" // SharedPreferences 文件名
@@ -196,15 +206,30 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
         return SkipAccessibilityService.instance != null // 复查是否已恢复
     }
 
-    /** 无障碍告警发送（§5.40 E1：5 分钟冷却去重）。 */
-    private fun maybeNotifyA11y(ctx: Context, now: Long) { // 冷却去重后发告警
+    /** 无障碍告警发送（§5.40 E1：5 分钟冷却去重；§5.63：先等 60 秒确认，过滤自愈误报）。 */
+    private suspend fun maybeNotifyA11y(ctx: Context, now: Long) { // 冷却去重后发告警
         if (now - lastA11yNotifyAt < NOTIFY_MIN_INTERVAL_MS) { // 间隔内已提醒过
             Logger.d("看门狗检查：5 分钟内已提醒过，跳过") // §5.40 C2 静默路径可观测
             return // 跳过
         }
-        lastA11yNotifyAt = now // 更新上次提醒时间
-        Logger.w("看门狗：服务未运行（无论用户关闭或系统移除），发送恢复引导通知") // 记录掉绑事件
-        sendRecoverNotification(ctx) // 发送引导通知
+        if (!notifyPending.compareAndSet(false, true)) { // 已有一次确认在途
+            Logger.d("看门狗检查：恢复通知确认已排队，跳过本次") // 静默路径可观测
+            return // 防并发重复排队
+        }
+        try {
+            delay(RECOVER_CONFIRM_DELAY_MS) // 先静默等待：多数掉绑会在这段时间内被系统自动重绑
+            if (SkipAccessibilityService.instance != null) { // 已自愈
+                Logger.i("看门狗：${RECOVER_CONFIRM_DELAY_MS / 1000}s 确认窗口内服务已恢复，不打扰用户")
+                return // 不发通知
+            }
+            val at = System.currentTimeMillis() // 等待后的时间（冷却重新判定）
+            if (at - lastA11yNotifyAt < NOTIFY_MIN_INTERVAL_MS) return // 等待期间已有其它路径提醒过
+            lastA11yNotifyAt = at // 更新上次提醒时间
+            Logger.w("看门狗：服务未运行（无论用户关闭或系统移除），发送恢复引导通知") // 记录掉绑事件
+            sendRecoverNotification(ctx) // 发送引导通知
+        } finally {
+            notifyPending.set(false) // 释放排队标记
+        }
     }
 
     // ---- §5.59 P0-2 怀疑状态持久化（跨进程存活） ----

@@ -96,7 +96,7 @@ object ListenerHealthCoordinator {
         ListenerHealthScheduler.cancel(context)
     }
 
-    private fun doCheck(context: Context, trigger: String): Boolean {
+    private suspend fun doCheck(context: Context, trigger: String): Boolean {
         val store = ListenerHealthStore.of(context)
         val now = System.currentTimeMillis()
         val enabled = NotificationManagerCompat.getEnabledListenerPackages(context)
@@ -106,6 +106,14 @@ object ListenerHealthCoordinator {
             runCatching { it.activeNotifications; true }.getOrDefault(false)
         } ?: false
         val snapshot = store.snapshot()
+        // 连续"已启用但实例不存在"计数：vivo FORCE STOP 后 enabled 恒为 true 且无断连回调，
+        // 只能靠检查的连续性区分"瞬态绑定竞态"与"真被冻结"。
+        val unboundStreak = if (enabled && instance == null) {
+            store.recordUnbound()
+        } else {
+            store.clearUnbound()
+            0
+        }
         store.recordCheck(now)
 
         val decision = ListenerHealthMonitor.evaluate(
@@ -116,19 +124,22 @@ object ListenerHealthCoordinator {
                 attempts = snapshot.rebindAttempts,
                 nextRebindAt = snapshot.nextRebindAt,
                 now = now,
-                attemptsWindowStartAt = snapshot.attemptsWindowStartAt
+                attemptsWindowStartAt = snapshot.attemptsWindowStartAt,
+                unboundStreak = unboundStreak
             )
         )
         Logger.i(
             "event=listener_health action=${decision.action} reason=${decision.reason} " +
                 "trigger=$trigger enabled=$enabled instance=${instance != null} " +
-                "probe=$probeOk attempts=${snapshot.rebindAttempts} decay=${decision.decayAttempts} " +
-                "windowStart=${snapshot.attemptsWindowStartAt} next=${decision.nextCheckAt}"
+                "probe=$probeOk attempts=${snapshot.rebindAttempts} streak=$unboundStreak " +
+                "decay=${decision.decayAttempts} windowStart=${snapshot.attemptsWindowStartAt} " +
+                "next=${decision.nextCheckAt}"
         )
 
         when (decision.action) {
             HealthAction.HEALTHY -> {
                 store.recordProbeOk(now)
+                store.clearUnbound()
                 if (snapshot.rebindAttempts > 0) store.clearBackoff()
                 cancelAlert(context)
                 ListenerHealthScheduler.schedule(context, decision.nextCheckAt)
@@ -152,14 +163,25 @@ object ListenerHealthCoordinator {
                 // 且不做 20 秒快速复查（否则 30 分钟间隔被压成 20 秒，退化为忙循环）
                 val alerted = maybeAlert(context, store, snapshot, decision, now)
                 if (alerted) exportDiagnosticsQuietly(context, trigger) // 告警瞬间固化日志证据
-                performRebind(
-                    context = context,
-                    trigger = trigger,
-                    attempt = decision.attempt,
-                    nextAt = decision.nextCheckAt,
-                    decay = false,
-                    fastVerify = false
-                )
+                // §5.64：系统授权列表仍含本包但 Live listeners 为空时，requestRebind 永远失败。
+                // 只有制造一次授权列表变化才能让系统重新绑定（需 WRITE_SECURE_SETTINGS，无权限自动跳过）
+                ListenerFixer.fix(context, trigger)
+                // 退避未到点不重绑：KeepAliveService 每 30 秒调用一次 check，
+                // 旧实现会在 ALERT 状态下每次都 performRebind（实测 attempts 涨到 500+，纯空转）。
+                // 到点后仍按决策给出的 15/30 分钟节奏重试。
+                if (now >= snapshot.nextRebindAt) {
+                    performRebind(
+                        context = context,
+                        trigger = trigger,
+                        attempt = decision.attempt,
+                        nextAt = decision.nextCheckAt,
+                        decay = false,
+                        fastVerify = false
+                    )
+                } else {
+                    Logger.d("event=listener_rebind skip reason=backoff next=${snapshot.nextRebindAt}")
+                    ListenerHealthScheduler.schedule(context, decision.nextCheckAt)
+                }
             }
             HealthAction.DISABLED -> {
                 val alerted = maybeAlert(context, store, snapshot, decision, now)
@@ -184,7 +206,8 @@ object ListenerHealthCoordinator {
     fun onDisconnected(context: Context, reason: DisconnectReason, now: Long = System.currentTimeMillis()) {
         val store = ListenerHealthStore.of(context)
         store.recordDisconnected(now, reason)
-        Logger.w("event=listener_disconnected reason=${reason.code} count_plus=1")
+        // 结构化断连事件已由 FoxNotificationListener（真实回调点）统一输出，这里不再重复，
+        // 避免同一事件在日志里出现两次把断连次数统计翻倍
         ListenerHealthScheduler.schedule(context, now + ListenerHealthMonitor.backoffFor(0))
     }
 
@@ -307,6 +330,15 @@ object ListenerHealthCoordinator {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        // 打开小狐本体：Android 会把包从 stopped 态恢复，这是 vivo FORCE STOP 后
+        // 唯一能让系统重新绑定监听的动作（requestRebind 在该状态下永远失败）
+        val appIntent = PendingIntent.getActivity(
+            context,
+            1007,
+            Intent(context, com.ltt.gkd.ui.main.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val settingsIntent = PendingIntent.getActivity(
             context,
             1005,
@@ -325,6 +357,8 @@ object ListenerHealthCoordinator {
         )
         val text = if (disabled) {
             context.getString(R.string.listener_disabled_text)
+        } else if (decision.reason == "force_stopped") {
+            context.getString(R.string.listener_alert_force_stopped_text)
         } else {
             context.getString(R.string.listener_alert_text, decision.reason, decision.attempt)
         }
@@ -333,9 +367,9 @@ object ListenerHealthCoordinator {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            // 点击直达通知使用权详情页：requestRebind 在 ColorOS 上历史成功率为 0，
-            // 详情页"关掉再打开"是唯一实测有效的恢复动作，不应让用户先进健康页再找入口
-            .setContentIntent(settingsIntent)
+            // 已授权但掉绑时点击直达小狐本体：打开动作会清除 stopped 态，比"进设置页拨开关"
+            // 更接近用户实际需要的恢复路径（force stop 场景下设置页开关看起来仍是开的）
+            .setContentIntent(if (disabled) settingsIntent else appIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
         if (disabled) {
             // 未授权：用户点通知去授权后系统会绑定监听，走 onConnected 撤销，可滑除
@@ -350,8 +384,14 @@ object ListenerHealthCoordinator {
                 context.getString(R.string.listener_alert_action),
                 rebindIntent
             )
-            // 第二动作保留健康页入口：断连次数/最近连接时间/后台限制自检都在那里，
-            // 是排查"为什么没恢复"的唯一可视入口（点击通知本身已改为直达设置页）
+            // 第二动作是设置页：小狐本体之外，用户仍可回到通知使用权详情页手动重开
+            builder.addAction(
+                0,
+                context.getString(R.string.listener_alert_settings_action),
+                settingsIntent
+            )
+            // 第三动作保留健康页入口：断连次数/最近连接时间/后台限制自检都在那里，
+            // 是排查"为什么没恢复"的唯一可视入口
             builder.addAction(
                 0,
                 context.getString(R.string.listener_health_title),

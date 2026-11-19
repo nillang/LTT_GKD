@@ -119,6 +119,21 @@ class OcrManager(
     private val hitCount = AtomicInteger(0) // 命中次数
     private val unsupportedLogged = AtomicBoolean(false) // 低版本不支持截图只提示一次
 
+    // ---------- §5.63 OCR 自适应降级 ----------
+    // 实测 5 天：触发 439 次，命中仅 3 次（0.68%），全屏回退 307 次——对这些包继续 OCR 纯属耗电。
+    /** 直接禁用 OCR 的前缀：命中率过低且开屏结构稳定，靠控件树规则已足够。 */
+    private val ocrBannedPrefixes = setOf(
+        "tv.danmaku.bili", // 哔哩哔哩（114 次触发 0 命中）
+        "com.taobao.taobao", // 淘宝（61 次触发 0 命中）
+        "com.deepseek" // DeepSeek（28 次触发 0 命中）
+    )
+    /** 包名 → 连续未命中次数。 */
+    private val missStreakByPkg = ConcurrentHashMap<String, Int>() // 连续 miss 计数
+    /** 包名 → OCR 冷却截止时间：连续 miss 达阈值后 24 小时内不再截图。 */
+    private val ocrCooldownUntilByPkg = ConcurrentHashMap<String, Long>() // 冷却截止时间
+    private val missStreakLimit = 5 // 连续未命中阈值
+    private val missCooldownMs = 24 * 60 * 60 * 1000L // 冷却 24 小时
+
     /** OCR 运行计数快照（服务启动以来累计），供日志/诊断包与真机复验对比。 */
     data class Stats(val triggers: Int, val fullScreens: Int, val hits: Int)
 
@@ -147,6 +162,19 @@ class OcrManager(
     ): OcrAttempt { // 入口：匹配+点击
         if (rules.isEmpty()) return OcrAttempt.Throttled // 无规则直接返回（未尝试）
         val now = System.currentTimeMillis() // 当前时间
+        if (isOcrBanned(pkg)) { // 固定禁 OCR 包：命中率为 0，直接不做截图
+            Logger.sampled("ocr_banned:$pkg", 5 * 60 * 1000L, "OCR 已禁用($pkg)：该包实测命中率过低")
+            return OcrAttempt.Throttled // 未尝试
+        }
+        val cooldownUntil = ocrCooldownUntilByPkg[pkg] ?: 0L // 自适应冷却截止时间
+        if (now < cooldownUntil) { // 连续未命中后的冷却期
+            Logger.sampled(
+                "ocr_cooldown:$pkg",
+                60_000L,
+                "OCR 冷却中($pkg，剩 ${(cooldownUntil - now) / 60_000} 分钟)"
+            )
+            return OcrAttempt.Throttled // 未尝试
+        }
         // 按包名节流：同一应用距上次 OCR 不足间隔则跳过，避免高频截图耗电；间隔随冷/热启动自适应（§5.38 B2）
         val interval = if (coldLaunch) ocrIntervalMs else ocrIntervalMs * 2 // 热启动节流翻倍
         if (now - (lastOcrTimeByPkg[pkg] ?: 0L) < interval) { // 距上次不足间隔
@@ -187,6 +215,7 @@ class OcrManager(
                 // 相同的多次尝试机会，不再只依赖"每次打开一次"的全屏识别。
                 var hit: Pair<Rule, Point>? = null // 命中的 (规则, 全屏坐标)
                 var cornerTried = false // 本次是否成功裁剪并识别过任一角部（用于回退日志）
+                var cornerTextSeen = false // 角部是否识别出任何文字（§5.63 全屏回退前置条件）
                 for (region in OcrRegions.corners(bitmap.width, bitmap.height, cornerWidthRatio, cornerHeightRatio)) {
                     val corner = cropRegion(bitmap, region) ?: continue // 裁剪失败跳过该角
                     cornerTried = true // 至少尝试过一次角部识别
@@ -200,6 +229,7 @@ class OcrManager(
                             null // 标记为 null
                         }
                         val cornerHit = cornerText?.let { firstHit(it, rules) } // 在角部文字中找关键词
+                        if (cornerText != null) cornerTextSeen = true // 记录角部确实识别出了文字
                         if (cornerHit != null) { // 角部直接命中
                             val (rule, p) = cornerHit // 解构角部命中结果（坐标相对角部小图）
                             // 角部小图坐标 → 全屏坐标平移：X 加左侧被裁宽度，Y 加上方被裁高度
@@ -214,8 +244,22 @@ class OcrManager(
                 }
                 // 第三级：角部未命中 → 回退全屏识别（§5.61 每次打开最多 maxFullScreenPerLaunch 次）
                 var fullText: Text? = null // 全屏识别结果（用于样本摘要）
-                val used = if (hit == null && allowFullScreen) fullScreenUsedInLaunch.incrementAndGet() else Int.MAX_VALUE
-                if (hit == null && allowFullScreen && used <= maxFullScreenPerLaunch) { // 配额内且允许全屏
+                // §5.63：角部已成功裁剪并识别、却一个字都没识别出来 → 当前页面大概率不是广告，
+                // 直接放弃全屏（全屏开销是角部的 4 倍以上）；裁剪本身失败时仍保留全屏兜底
+                val canFallback = !cornerTried || cornerTextSeen // 是否允许全屏回退
+                if (hit == null && allowFullScreen && !canFallback) { // 角部无文字 → 不开全屏
+                    Logger.sampled(
+                        "ocr_no_corner_text:$pkg",
+                        60_000L,
+                        "OCR 角部无文字结果，跳过全屏回退($pkg)"
+                    ) // 采样记录放弃原因
+                }
+                val used = if (hit == null && allowFullScreen && canFallback) {
+                    fullScreenUsedInLaunch.incrementAndGet() // 占用一次全屏配额
+                } else {
+                    Int.MAX_VALUE // 不占用
+                }
+                if (hit == null && allowFullScreen && canFallback && used <= maxFullScreenPerLaunch) { // 配额内且允许全屏
                     if (cornerTried) Logger.d("OCR 角部未命中，回退全屏识别（第 $used 次）") // 记录回退
                     fullScreenCount.incrementAndGet() // 计数：全屏识别
                     val scaled = scaleForOcr(bitmap) // 按最大宽度降采样
@@ -238,16 +282,18 @@ class OcrManager(
                     } finally {
                         if (scaled.owned && !scaled.bitmap.isRecycled) scaled.bitmap.recycle() // 只回收自建缩略图
                     }
-                } else if (hit == null && allowFullScreen) {
+                } else if (hit == null && allowFullScreen && canFallback) {
                     // 配额已用完：记录剩余机会，便于排查"扫早了"导致的漏跳
                     Logger.d("OCR 本次打开全屏配额已用完（$maxFullScreenPerLaunch 次），跳过重复全屏") // §5.61
                 }
                 if (hit == null) { // 两级均未命中
                     val sample = PrivacyRedaction.summary(fullText?.text) // 只记长度+哈希，不落识别原文
+                    noteMiss(pkg) // §5.63：累计连续未命中，达阈值后 24 小时不再 OCR
                     Logger.event(Logger.Level.D, "ocr_miss", "pkg" to pkg, "text" to sample) // 结构化未命中事件
                     return OcrAttempt.Executed(hit = null, recognizedSample = sample) // 真实执行后未命中
                 }
                 val found = hit // 上一分支已排除 null，smart cast 为非空；不再使用 !! 避免遗漏路径崩溃
+                missStreakByPkg.remove(pkg) // 识别到关键词即清零连续未命中计数
                 val (hitRule, point) = found // 解构命中结果
                 Logger.i("OCR 命中规则 ${hitRule.id} 在 $point") // 记录命中
                 // ---------- §5.39 D1-lite：点击前核对前台窗口仍是目标应用 ----------
@@ -497,6 +543,42 @@ class OcrManager(
     fun resetThrottle() { // 入口：重置 OCR 节流
         lastOcrTimeByPkg.clear() // 清空所有包名的上次 OCR 时间戳
         fullScreenUsedInLaunch.set(0) // 新一次打开重置全屏配额（§5.61：每次打开最多 2 次）
+    }
+
+    /** 是否属于固定禁 OCR 的包（前缀匹配覆盖子包）。 */
+    private fun isOcrBanned(pkg: String): Boolean =
+        ocrBannedPrefixes.any { pkg == it || pkg.startsWith("$it.") } // 精确或子包
+
+    /**
+     * 记录一次"真实执行但未命中"（§5.63 自适应降级）。
+     *
+     * 连续 [missStreakLimit] 次未命中说明该包的开屏页对 OCR 不友好（WebView 渲染、
+     * 图片化按钮），继续每次截图只会耗电；冷却 [missCooldownMs] 后自动恢复尝试。
+     */
+    private fun noteMiss(pkg: String) {
+        val streak = missStreakByPkg.merge(pkg, 1, Int::plus) ?: 1 // 累加连续未命中
+        if (streak < missStreakLimit) return // 未达阈值
+        val until = System.currentTimeMillis() + missCooldownMs // 冷却截止时间
+        if ((ocrCooldownUntilByPkg[pkg] ?: 0L) >= until) return // 已在更长的冷却期内
+        ocrCooldownUntilByPkg[pkg] = until // 写入冷却
+        missStreakByPkg[pkg] = 0 // 清零，冷却结束后重新累计
+        Logger.w("OCR 连续 $streak 次未命中($pkg)，暂停 ${missCooldownMs / 3_600_000} 小时 OCR")
+    }
+
+    /**
+     * 提前释放识别器（§5.63 内存治理）：onTrimMemory 等内存压力信号到来时调用，
+     * 不等 10 分钟空闲计时。下次 OCR 会按需重建。
+     */
+    fun releaseIdleRecognizer(reason: String) {
+        synchronized(recognizerLock) { // 释放互斥
+            val current = recognizer ?: return // 未创建则无需释放
+            idleReleaseJob?.cancel() // 取消空闲计时
+            idleReleaseJob = null // 清空任务引用
+            runCatching { current.close() } // 关闭识别器（忽略异常）
+                .onFailure { Logger.w("TextRecognizer 提前释放失败", it) } // 失败记 warn
+            recognizer = null // 置空引用
+            Logger.i("OCR 识别器提前释放（$reason），下次按需重建") // 记录释放原因
+        }
     }
 
     /**

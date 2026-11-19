@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationManagerCompat
+import com.ltt.gkd.service.A11yFixer
 
 enum class LimitStatus { OK, WARN, UNKNOWN }
 
@@ -66,6 +67,14 @@ object DeviceLimitChecker {
             "通知使用权",
             if (listenerEnabled) LimitStatus.OK else LimitStatus.WARN,
             if (listenerEnabled) "已授权" else "未授权，通知监听无法绑定"
+        )
+
+        val shizukuAvailable = A11yFixer.isShizukuAvailable() // Shizuku 特权通道（§5.64）
+        checks += LimitCheck(
+            "Shizuku 特权通道",
+            if (shizukuAvailable) LimitStatus.OK else LimitStatus.UNKNOWN,
+            if (shizukuAvailable) "可用（免 adb 自动修复监听/无障碍）"
+            else "未启用（可选；安装并授权 Shizuku 后无需 adb 即可自愈）"
         )
 
         if (isAggressiveOem()) {

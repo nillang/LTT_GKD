@@ -82,9 +82,6 @@ class WindowEventProcessor(
     @Volatile // 保证多线程可见性
     private var currentLaunchCold = true // 本次进入该应用是否为冷启动（§5.38 B2：热启动拉长 OCR 节流）
 
-    /** 静默路径采样时间表：包名 → 上次采样日志时间（§5.40 C2）。 */
-    private val silentLogAt = ConcurrentHashMap<String, Long>() // 包名 → 上次静默日志时间
-
     /** 包名 → 应用名缓存（PackageManager 查询不便宜，跳过成功才查一次）。 */
     private val appLabelCache = ConcurrentHashMap<String, String>() // 应用名缓存
 
@@ -162,6 +159,7 @@ class WindowEventProcessor(
             "com.vivo.systemuiplugin",  // vivo 系统 UI 插件（状态栏/控制中心）
             "com.vivo.permissionmanager",  // vivo 权限管理弹窗
             "com.vivo.setupwizard",  // vivo 开机向导（含"跳过"按钮）
+            "com.vivo.upslide",  // vivo 上滑服务（5 天 7134 行事件噪音，无跳过价值）
         )
 
         /** 判断包名是否属于系统 UI 界面（O(1) 前缀匹配，无 IO）。 */
@@ -304,11 +302,12 @@ class WindowEventProcessor(
      * @param msg 静默原因描述（不含包名，方法内统一拼接）
      */
     private fun logSilent(pkg: String, msg: String) { // 采样日志方法
-        val now = System.currentTimeMillis() // 当前时间
-        if (now - (silentLogAt[pkg] ?: 0L) < SILENT_LOG_INTERVAL_MS) return // 采样窗口内静默跳过
-        silentLogAt[pkg] = now // 更新该包名采样时间
-        Logger.d("$msg($pkg)") // 输出 debug 日志
+        // 统一走 Logger.sampled：按"原因 + 包名"独立 30 秒采样，避免为每种静默原因各维护一张表
+        Logger.sampled("silent:$msg:$pkg", SILENT_LOG_INTERVAL_MS, "$msg($pkg)") // 采样输出 debug 日志
     }
+
+    /** 包名 → 上次 OCR 预判决策：同一决策重复出现时不再输出日志（§5.63 噪音治理）。 */
+    private val lastGateDecision = ConcurrentHashMap<String, SplashGate.Decision>() // 上次 gate 决策
 
     /** 锁内算出的公开状态（锁外只读使用）。 */
     private data class StatePlan(
@@ -320,7 +319,7 @@ class WindowEventProcessor(
     )
 
     private suspend fun processEvent(pkgRaw: String?, cls: String?, fromWindowState: Boolean): EventOutcome? { // 内部：实际处理逻辑
-        val pkg = pkgRaw ?: return null // 取事件来源包名，无则返回
+        var pkg = pkgRaw ?: return null // 取事件来源包名（位错时可能被窗口包名改写），无则返回
         // 自身窗口/系统 UI/白名单：纯判断，用 Orchestrator 统一短路（R-M11）
         when (SkipOrchestrator.ignoreReason(
             pkg, service.packageName, isSystemUi(pkg), whitelist.isWhitelisted(pkg)
@@ -334,7 +333,8 @@ class WindowEventProcessor(
                 return null
             }
             SkipOrchestrator.IgnoreReason.WHITELIST -> { // 白名单
-                Logger.d("$pkg 在白名单内，跳过处理") // 记录 debug 日志
+                // 白名单应用可能持续产生事件（如 vivo.upslide 5 天 7134 行），按包名 30 秒采样
+                Logger.sampled("whitelist:$pkg", SILENT_LOG_INTERVAL_MS, "$pkg 在白名单内，跳过处理")
                 return null
             }
             SkipOrchestrator.IgnoreReason.NONE -> Unit // 需要处理
@@ -378,7 +378,7 @@ class WindowEventProcessor(
             return null // 无候选直接返回
         }
         // 系统性收敛：关键词规则只在开屏窗口内生效，精确 ID 规则不受时间窗限制（R-M11）
-        val effective = SkipOrchestrator.effectiveCandidates(state.candidates, state.inSplashWindow) // 过滤生效规则
+        var effective = SkipOrchestrator.effectiveCandidates(state.candidates, state.inSplashWindow) // 过滤生效规则（位错时可被重算）
         if (effective.isEmpty()) { // 过滤后无候选
             logSilent(pkg, "开屏窗口外丢弃关键词规则") // §5.40 C2：采样记录静默路径
             return null // 直接返回
@@ -386,7 +386,8 @@ class WindowEventProcessor(
         val generation = state.generation // 本轮代数快照
 
         var root = service.rootInActiveWindow ?: run { // 取当前窗口根节点（var 便于错位重试时替换）
-            Logger.d("rootInActiveWindow 为 null") // 记录 debug
+            // 服务重连瞬间可能高频为空，按包名采样避免刷屏
+            Logger.sampled("root_null:$pkg", SILENT_LOG_INTERVAL_MS, "rootInActiveWindow 为 null($pkg)")
             return null // 取不到直接返回
         }
         // 关键一致性校验：事件来源包名（快照）必须与"当前活动窗口"的真实包名一致。
@@ -396,26 +397,68 @@ class WindowEventProcessor(
         val rootPkg = root.packageName?.toString() // 取活动窗口真实包名
         if (rootPkg != pkg) { // 事件包名与窗口包名不一致
             // 快速连续切换应用时，窗口切换动画期间的短暂错位很常见。参考 GKD 去抖思路：
-            // 延迟等待窗口稳定后重取快照再匹配，仍错位才丢弃，避免直接丢弃导致漏跳。
+            // 延迟等待窗口稳定后重取快照再匹配，避免直接丢弃导致漏跳。
             // ColorOS 冷启动动画可能较长，故最多重试 CROSS_WINDOW_RETRY_COUNT 次。
             val staleRoot = root // 暂存旧窗口，重试成功后回收
             var retryRoot: AccessibilityNodeInfo? = null // 重试窗口快照
-            var lastRetryPkg: String? = null // 最后一次重试看到的窗口包名（用于日志）
+            var lastRetryPkg: String? = null // 最后一次重试看到的窗口包名（用于日志/接管判定）
             for (attempt in 1..CROSS_WINDOW_RETRY_COUNT) { // 最多重试 N 次
                 delay(CROSS_WINDOW_RETRY_MS) // 等待窗口切换动画稳定
+                retryRoot?.let { NodeUtils.safeRecycle(it) } // 回收上一轮未采用的快照
                 retryRoot = service.rootInActiveWindow // 重取窗口快照
                 lastRetryPkg = retryRoot?.packageName?.toString() // 记录本次窗口包名
-                if (lastRetryPkg == pkg) break // 窗口已稳定到目标应用，结束重试
-                NodeUtils.safeRecycle(retryRoot) // 未稳定则回收本次快照
-                retryRoot = null // 清空，下次重试重新取
+                // 已稳定到目标应用，或窗口已消失（无需继续等待）都结束重试
+                if (lastRetryPkg == pkg || retryRoot == null) break // 结束重试
             }
-            if (retryRoot != null) { // 重试成功，窗口已稳定到目标应用
+            if (retryRoot == null || lastRetryPkg == null) { // 窗口已消失
+                NodeUtils.safeRecycle(staleRoot) // 回收旧窗口
+                Logger.sampled("mismatch_null:$pkg", SILENT_LOG_INTERVAL_MS, "窗口已消失，跳过事件 $pkg") // 采样
+                return null // 无窗口可操作
+            }
+            if (lastRetryPkg == pkg) { // 重试成功，窗口已稳定到目标应用
                 NodeUtils.safeRecycle(staleRoot) // 回收旧窗口，避免泄漏
                 root = retryRoot // 用新窗口继续匹配
-            } else { // 仍错位（或窗口已切走/为 null）
+            } else {
+                // 重试后仍错位：旧实现直接丢弃（5 天 4202 次），但此时窗口真实存在，只是事件包名滞后。
+                // 改以窗口包名为权威继续处理，避免把"切换瞬间的最后一个事件"整轮丢掉造成漏跳；
+                // 系统 UI/白名单仍按原护栏放弃，防误点语义不变。
+                val windowPkg = lastRetryPkg // 真实前台包名
+                val ignore = SkipOrchestrator.ignoreReason(
+                    windowPkg, service.packageName, isSystemUi(windowPkg), whitelist.isWhitelisted(windowPkg)
+                ) // 复核接管目标的护栏
+                if (ignore != SkipOrchestrator.IgnoreReason.NONE) { // 接管目标本身应忽略
+                    NodeUtils.safeRecycle(staleRoot) // 回收旧窗口
+                    NodeUtils.safeRecycle(retryRoot) // 回收重试窗口
+                    Logger.sampled(
+                        "mismatch_ignore:$windowPkg",
+                        SILENT_LOG_INTERVAL_MS,
+                        "位错目标 $windowPkg 属系统/白名单/自身，放弃"
+                    ) // 采样记录
+                    return null // 保持防误点
+                }
+                // 候选必须按真实窗口包名重取：旧包名的规则不能用于匹配新窗口的节点树
+                val adopted = SkipOrchestrator.effectiveCandidates(
+                    engine.candidates(windowPkg, cls, now), state.inSplashWindow
+                ) // 接管后的生效规则
+                if (adopted.isEmpty()) { // 接管目标无生效规则
+                    NodeUtils.safeRecycle(staleRoot) // 回收旧窗口
+                    NodeUtils.safeRecycle(retryRoot) // 回收重试窗口
+                    Logger.sampled(
+                        "mismatch_empty:$windowPkg",
+                        SILENT_LOG_INTERVAL_MS,
+                        "位错目标 $windowPkg 无生效规则，放弃"
+                    ) // 采样记录
+                    return null // 不处理
+                }
+                Logger.sampled(
+                    "mismatch:$pkg->$windowPkg",
+                    SILENT_LOG_INTERVAL_MS,
+                    "事件包名 $pkg 与窗口 $windowPkg 错位，以窗口包名为准继续处理"
+                ) // 采样记录（位错高频，不能逐条打）
                 NodeUtils.safeRecycle(staleRoot) // 回收旧窗口
-                Logger.d("跳过错位事件：事件包名 $pkg 与窗口包名 ${lastRetryPkg ?: "null"} 不一致（重试后）") // 记录 debug
-                return null // 仍错位，保留防误点语义
+                pkg = windowPkg // 以窗口包名为权威
+                root = retryRoot // 使用真实窗口节点树
+                effective = adopted // 同步更新生效规则
             }
         }
 
@@ -479,15 +522,19 @@ class WindowEventProcessor(
 
             if (ocrCandidates.isNotEmpty() && summary != null) { // 有 OCR 候选：先用结构特征预判是否值得 OCR
                 val gate = SplashGate.decide(summary.nodeCount, summary.clickableCount, summary.hasWebView)
-                Logger.event(
-                    Logger.Level.D,
-                    "ocr_gate",
-                    "pkg" to pkg,
-                    "nodes" to summary.nodeCount,
-                    "clickable" to summary.clickableCount,
-                    "webview" to summary.hasWebView,
-                    "decision" to gate.name
-                ) // 预判结果可聚合统计
+                // 只在决策变化时输出：5 天 8607 行 ocr_gate 中 7791 行是同一包名的重复 SKIP，
+                // 逐条打印既无信息量又淹没真正有价值的决策切换
+                if (lastGateDecision.put(pkg, gate) != gate) {
+                    Logger.event(
+                        Logger.Level.D,
+                        "ocr_gate",
+                        "pkg" to pkg,
+                        "nodes" to summary.nodeCount,
+                        "clickable" to summary.clickableCount,
+                        "webview" to summary.hasWebView,
+                        "decision" to gate.name
+                    ) // 决策切换才输出，可聚合统计
+                }
                 val ocrPlan = SkipOrchestrator.ocrPlan(gate) // 纯逻辑把 gate 映射为 OCR 档位（R-M11）
                 if (ocrPlan == SkipOrchestrator.OcrPlan.NONE) { // 内容密集/无可点击控件：不做 OCR
                     if (nodeRules.isNotEmpty()) classifyLaunch(pkg, adSignal, "开屏窗口内控件树未匹配到跳过文字")
@@ -594,7 +641,7 @@ class WindowEventProcessor(
         scope.launch { // 服务作用域协程，服务销毁时自动取消
             try { // 保证标记一定被释放
                 delay(RESCAN_DELAY_MS) // 等待广告加载/渲染（实测广告常延迟 3-4 秒出现）
-                Logger.d("开屏复扫 $pkg") // 记录复扫（观测复扫链是否工作）
+                Logger.sampled("rescan:$pkg", SILENT_LOG_INTERVAL_MS, "开屏复扫 $pkg") // 采样记录复扫链
                 handle(pkg, cls) // 复用完整处理链路（自我短路/系统UI排除/白名单/一致性校验等全部护栏）
             } catch (ce: CancellationException) { // 协程取消（服务销毁）
                 throw ce // 正常取消向上重抛，不吞取消语义

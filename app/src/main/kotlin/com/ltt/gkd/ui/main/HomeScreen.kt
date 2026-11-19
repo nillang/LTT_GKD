@@ -69,7 +69,8 @@ fun HomeScreen( // 首页主组件
     onViewHistory: () -> Unit, // 查看历史回调
     onResetTotal: () -> Unit, // 重置累计回调
     totalBlocked: Int = 0, // 累计拦截通知数（§10.3，默认 0 兼容旧调用方）
-    onBlockedClick: () -> Unit = {} // 点击"累计拦截"回调（§5.46：跳通知管理页查看趋势/明细）
+    onBlockedClick: () -> Unit = {}, // 点击"累计拦截"回调（§5.46：跳通知管理页查看趋势/明细）
+    servicePending: Boolean = false // 已开启但系统尚未完成绑定（vivo 返回后 5-8 秒窗口）
 ) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { // 全屏背景
 
@@ -111,15 +112,25 @@ fun HomeScreen( // 首页主组件
                 verticalArrangement = Arrangement.spacedBy(4.dp) // 行间距
             ) {
                 Text( // 状态主标题
-                    if (serviceOn) "服务运行中" else "服务未开启", // 只描述状态，不再是"点击关闭"这类开关式文案
+                    when {
+                        serviceOn -> "服务运行中" // 已连接
+                        servicePending -> "正在连接服务…" // 系统已开启、绑定尚未完成（vivo 5-8 秒窗口）
+                        else -> "服务未开启" // 未开启
+                    },
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (serviceOn) MaterialTheme.colorScheme.primary // 运行中用主色
-                    else MaterialTheme.colorScheme.onSurface // 未开启用正文色
+                    color = when {
+                        serviceOn -> MaterialTheme.colorScheme.primary // 运行中用主色
+                        servicePending -> MaterialTheme.colorScheme.tertiary // 过渡态用第三色，区分"未开启"
+                        else -> MaterialTheme.colorScheme.onSurface // 未开启用正文色
+                    }
                 )
                 Text( // 状态副标题
-                    if (serviceOn) "自动跳过广告中" // 运行中
-                    else "开启后可自动跳过广告", // 未开启
+                    when {
+                        serviceOn -> "自动跳过广告中"
+                        servicePending -> "系统正在绑定，通常需要 5-8 秒"
+                        else -> "开启后可自动跳过广告"
+                    },
                     fontSize = 12.sp, // 小号字
                     color = MaterialTheme.colorScheme.onSurfaceVariant, // 次要文字色
                     lineHeight = 18.sp // 行高
@@ -139,7 +150,11 @@ fun HomeScreen( // 首页主组件
                         modifier = Modifier.size(16.dp) // 图标尺寸
                     )
                     Text( // 按钮文案
-                        if (serviceOn) "去系统设置关闭" else "去系统设置开启", // 按服务状态切换动作描述
+                        when {
+                            serviceOn -> "去系统设置关闭"
+                            servicePending -> "去系统设置查看" // 过渡态不误导为"还没开"
+                            else -> "去系统设置开启"
+                        },
                         fontSize = 13.sp
                     )
                 }

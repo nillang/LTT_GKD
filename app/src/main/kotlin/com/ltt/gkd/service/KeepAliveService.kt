@@ -19,18 +19,19 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * 开机保活服务（§10.6 P0-2，由 [BootReceiver] 拉起，参照 GKD StatusService 定位）。
+ * 保活前台服务（§10.6 P0-2 / §5.63）。
  *
- * 职责（手机重启后 ColorOS 未恢复无障碍绑定的空窗期兜底）：
- * 1. **保住进程**：specialUse 前台服务，进程活着 = 通知监听 requestRebind 自救、
- *    看门狗快速复核都有执行基础；
- * 2. **即时检查**：启动即跑一次看门狗检查，掉绑告警从"等 15 分钟周期"提前到开机后即刻；
- * 3. **自动退场**：轮询 [SkipAccessibilityService.instance]，ColorOS 延迟自动恢复
- *    （多数重启场景会恢复）或用户手动恢复后，本服务自动 stopSelf——
- *    常态下不增加任何常驻通知，只在"服务掉绑空窗期"短暂存在。
+ * 三个启动入口：
+ * 1. [BootReceiver]：开机或 APK 覆盖安装后，缩短无障碍被重置的空窗期；
+ * 2. [SkipAccessibilityService.onUnbind]：掉绑瞬间接住进程，避免失去 FGS 后被清理；
+ * 3. [com.ltt.gkd.ui.main.MainActivity]：常驻保活开启时拉起，作为常态进程锚点。
  *
- * 退场防抖：连续 2 个轮询周期（共约 60 秒）确认 instance 非空才退场，
- * 避开绑定抖动导致的误退场（退了再拉需要再等开机广播，代价高）。
+ * 职责：
+ * - **保住进程**：specialUse 前台服务，进程活着 = 通知监听 requestRebind 自救、
+ *   看门狗快速复核都有执行基础；
+ * - **即时检查**：启动即跑一次看门狗检查；
+ * - **退场策略**：常驻开关（keepAliveAlways，默认开启）打开时双健康也不退场；
+ *   用户显式关闭后恢复"双健康约 60 秒自动退场"，只在掉绑空窗期短暂存在。
  */
 class KeepAliveService : Service() { // 前台保活服务类
 
@@ -51,23 +52,25 @@ class KeepAliveService : Service() { // 前台保活服务类
 
     override fun onCreate() { // 服务创建回调
         super.onCreate() // 调用父类
-        Logger.i("保活服务创建（开机/掉绑空窗期兜底）") // 记录创建
+        Logger.i("保活服务创建（常驻/开机/掉绑兜底）") // 记录创建
         // 前台化：必须先于 5 秒 ANR 窗口完成，否则系统会杀服务（ForegroundServiceDidNotStartInTimeException）
-        runCatching { // 启护栏
-            val notification = buildForegroundNotification() // 构建前台通知
-            if (Build.VERSION.SDK_INT >= 34) { // Android 14+ 必须带类型启动
-                startForeground(NOTIFY_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) // 带类型前台化
-            } else { // 低版本
-                startForeground(NOTIFY_ID, notification) // 普通前台化
-            }
-        }.onFailure { Logger.w("保活服务前台化失败，继续以非前台模式运行", it) } // 失败记日志不中断
+        runCatching { startForegroundCompat(buildForegroundNotification()) } // 前台化（带类型）
+            .onFailure { Logger.w("保活服务前台化失败，继续以非前台模式运行", it) } // 失败记日志不中断
         // 即时看门狗检查：开机后 ColorOS 可能未恢复无障碍，立即发现立即提醒
         scope.launch { // 异步执行（checkOnce 是挂起函数）
             runCatching { ServiceWatchdog.checkOnce(this@KeepAliveService) } // 跑一次检查
                 .onFailure { Logger.w("开机即时看门狗检查失败", it) } // 失败记日志
         }
-        // 启动 instance 轮询：无障碍恢复后自动退场
-        startInstancePolling() // 轮询入口
+        // 常驻模式：读取开关后把通知文案切换为"常驻保活"，并据此决定是否允许退场
+        scope.launch {
+            val alwaysOn = runCatching { App.get().settings.keepAliveAlways.first() }.getOrDefault(false)
+            if (alwaysOn) {
+                // 同 ID 重入前台：只刷新通知文案，不产生新通知
+                runCatching { startForegroundCompat(buildForegroundNotification(hold = true)) }
+                    .onFailure { Logger.d("常驻保活通知刷新失败", it) }
+            }
+            startInstancePolling(alwaysOn) // 轮询入口
+        }
         // §10.6 P2-2：可选悬浮窗通道——默认关闭，仅用户在设置页显式开启后才挂载
         // （TYPE_APPLICATION_OVERLAY；未授权悬浮窗时 attach 内部静默跳过，不骚扰不报错）
         scope.launch {
@@ -82,18 +85,16 @@ class KeepAliveService : Service() { // 前台保活服务类
     }
 
     /**
-     * 轮询无障碍服务 instance，连续确认非空后自动退场。
+     * 轮询无障碍服务 instance。
      *
+     * 常驻模式（alwaysOn=true）永不退场；否则双健康连续两轮（约 60 秒）后自动退场。
      * 未连接时靠看门狗通知引导用户手动恢复。
      *
      * 退场仅依据 instance（运行时真实连接状态），不依赖设置开关——
      * 设置开着但绑定失败的场景本服务必须继续保活。
      */
-    private fun startInstancePolling() { // 轮询逻辑
+    private fun startInstancePolling(alwaysOn: Boolean) { // 轮询逻辑
         scope.launch { // 轮询协程
-            // §5.59 P2：常驻保活开关（默认关）——开启时双健康也不退场，
-            // 前台服务成为常态进程锚点（GKD 同款"常驻通知"），降低被清理器/主题引擎击杀概率
-            val alwaysOn = runCatching { App.get().settings.keepAliveAlways.first() }.getOrDefault(false) // 读一次（开关变更下次服务启动生效）
             var confirmCount = 0 // 连续确认计数
             while (true) { // 无限轮询，靠退场条件或服务销毁终止
                 delay(POLL_INTERVAL_MS) // 等待一个周期
@@ -133,15 +134,28 @@ class KeepAliveService : Service() { // 前台保活服务类
         }
     }
 
-    /** 构建前台常驻通知：低重要性静默，说明当前处于保活兜底状态。 */
-    private fun buildForegroundNotification(): Notification = // 构建通知
+    /** 构建前台常驻通知：低重要性静默；常驻模式与掉绑空窗期使用不同文案。 */
+    private fun buildForegroundNotification(hold: Boolean = false): Notification = // 构建通知
         NotificationCompat.Builder(this, App.CHANNEL_SERVICE) // 复用跳过服务渠道（低重要性）
-            .setContentTitle(getString(R.string.keepalive_foreground_title)) // 标题
-            .setContentText(getString(R.string.keepalive_foreground_text)) // 正文
+            .setContentTitle(
+                getString(if (hold) R.string.keepalive_hold_title else R.string.keepalive_foreground_title)
+            ) // 标题：常驻 / 恢复中
+            .setContentText(
+                getString(if (hold) R.string.keepalive_hold_text else R.string.keepalive_foreground_text)
+            ) // 正文：常驻 / 等待恢复
             .setSmallIcon(android.R.drawable.ic_menu_compass) // 小图标（与无障碍服务一致）
             .setOngoing(true) // 常驻，不可滑动移除
             .setPriority(NotificationCompat.PRIORITY_LOW) // 低优先级静默
             .build() // 构建完成
+
+    /** 带类型前台化（Android 14+ 必须显式声明 specialUse 类型）。 */
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= 34) { // Android 14+
+            startForeground(NOTIFY_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else { // 低版本
+            startForeground(NOTIFY_ID, notification)
+        }
+    }
 
     override fun onDestroy() { // 服务销毁回调
         KeepAliveOverlay.remove(this, overlayView) // §10.6 P2-2：移除悬浮窗（避免窗口泄漏）

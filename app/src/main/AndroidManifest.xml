@@ -125,14 +125,21 @@
                 android:value="开机后等待无障碍服务恢复的临时保活" />
         </service>
 
-        <!-- 开机广播接收器（§10.6 P0-2）：BOOT_COMPLETED 为系统保护广播，exported=false 仅系统可送达 -->
+        <!-- 开机广播接收器（§10.6 P0-2）：BOOT_COMPLETED 为系统保护广播，exported=false 仅系统可送达；
+             MY_PACKAGE_REPLACED 覆盖 APK 升级后无障碍被重置的场景（§5.64） -->
         <receiver
             android:name=".service.BootReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- 看门狗闹钟（§5.64）：进程被回收后由 AlarmManager 拉起，执行一次无障碍/监听强制重绑 -->
+        <receiver
+            android:name=".service.WatchdogReceiver"
+            android:exported="false" />
 
         <!-- 一键恢复广播接收器（§5.59 P1-1）：看门狗通知按钮触发，exported=false 仅本应用通知可用 -->
         <receiver
@@ -152,6 +159,13 @@
             android:name=".ui.health.ListenerHealthActivity"
             android:exported="false"
             android:label="@string/listener_health_title"
+            android:parentActivityName=".ui.main.MainActivity" />
+
+        <!-- 保活体检引导：首装自动进入一次，之后从设置页进入 -->
+        <activity
+            android:name=".ui.guide.KeepAliveGuideActivity"
+            android:exported="false"
+            android:label="保活体检"
             android:parentActivityName=".ui.main.MainActivity" />
 
         <!-- 快捷设置磁贴（§10.6 P2-1）：下拉通知栏即检查+自愈，GKD 无感保活同款 -->
@@ -188,6 +202,17 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_provider_paths" />
         </provider>
+
+        <!-- Shizuku 特权通道（§5.64）：binder 通过该 provider 暴露。
+             缺失时 Shizuku.pingBinder() 恒为 false（此前只有依赖没有声明，整条通道是死代码）。
+             authorities 必须为 ${applicationId}.shizuku，与 Shizuku 客户端约定一致。 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
     </application>
 

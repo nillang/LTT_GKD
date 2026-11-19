@@ -3,6 +3,7 @@ package com.ltt.gkd.ui.health
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -30,6 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,10 +47,14 @@ import com.ltt.gkd.notification.health.LimitStatus
 import com.ltt.gkd.notification.health.ListenerHealthCoordinator
 import com.ltt.gkd.notification.health.ListenerHealthSnapshot
 import com.ltt.gkd.notification.health.ListenerHealthStore
+import com.ltt.gkd.notification.health.ListenerFixer
 import com.ltt.gkd.notification.service.FoxNotificationListener
+import com.ltt.gkd.service.A11yFixer
+import com.ltt.gkd.service.ShizukuController
 import com.ltt.gkd.ui.theme.LTTGKDTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,6 +106,41 @@ internal fun ListenerHealthScreen(
     }
     var instancePresent by remember { mutableStateOf(FoxNotificationListener.instance != null) }
     var checks by remember { mutableStateOf(DeviceLimitChecker.check(context)) }
+    // Shizuku 状态（§5.64，对齐 GKD 用法）：服务在运行 / 已授权
+    var shizukuAlive by remember { mutableStateOf(ShizukuController.isBinderAlive()) }
+    var shizukuGranted by remember { mutableStateOf(ShizukuController.hasPermission()) }
+
+    // 授权回调：拿到权限立即执行一次性 pm grant，把 Shizuku 通道转成 App 内直写
+    val permissionListener = remember {
+        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == ShizukuController.REQUEST_CODE) { // 只处理本页发起的请求
+                shizukuGranted = grantResult == PackageManager.PERMISSION_GRANTED
+                if (shizukuGranted) {
+                    scope.launch {
+                        A11yFixer.grantSelf(context) // 授予 WRITE_SECURE_SETTINGS
+                        checks = DeviceLimitChecker.check(context) // 刷新自检结果
+                        Toast.makeText(context, "Shizuku 已授权，后续可免 adb 自愈", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    Toast.makeText(context, "Shizuku 授权被拒绝", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    DisposableEffect(Unit) {
+        ShizukuController.addPermissionResultListener(permissionListener)
+        onDispose { ShizukuController.removePermissionResultListener(permissionListener) }
+    }
+
+    // 已授权但 WRITE_SECURE_SETTINGS 仍缺失（如换机后重装）：进页面即补一次 pm grant，
+    // 无需用户再点授权按钮（此前只有授权回调路径会执行 grantSelf，已授权状态永远补不上）
+    LaunchedEffect(autoRefresh) {
+        if (!autoRefresh) return@LaunchedEffect
+        if (shizukuGranted && !A11yFixer.hasSecureSettingsPermission(context)) {
+            A11yFixer.grantSelf(context)
+            checks = DeviceLimitChecker.check(context)
+        }
+    }
 
     LaunchedEffect(autoRefresh) {
         if (!autoRefresh) return@LaunchedEffect // 测试模式：不启动轮询
@@ -108,6 +149,8 @@ internal fun ListenerHealthScreen(
             enabled = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context)
                 .contains(context.packageName)
             instancePresent = FoxNotificationListener.instance != null
+            shizukuAlive = ShizukuController.isBinderAlive() // 用户可能刚启动 Shizuku
+            shizukuGranted = ShizukuController.hasPermission()
             delay(2_000L)
         }
     }
@@ -173,12 +216,22 @@ internal fun ListenerHealthScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = {
                 scope.launch {
+                    // 有特权通道时先用系统命令强制重绑：vivo 上 requestRebind 已被证伪
+                    // （5563 次全失败），而 cmd notification disallow/allow_listener 实测有效
+                    val privileged = if (ListenerFixer.canFix(context)) {
+                        ListenerFixer.forceFix(context, "health_page")
+                    } else {
+                        null
+                    }
                     val requested = ListenerHealthCoordinator.requestRebindNow(context, "health_page")
                     snapshot = store.snapshot() // 立即刷新，不等 2 秒轮询，避免"点了没反应"的观感
                     Toast.makeText(
                         context,
-                        if (requested) "已请求系统重绑，4 秒后自动复查"
-                        else "重绑请求失败，请用下方按钮打开系统设置",
+                        when {
+                            privileged == true -> "已通过 Shizuku 强制重绑，4 秒后自动复查"
+                            requested -> "已请求系统重绑，4 秒后自动复查"
+                            else -> "重绑请求失败，请用下方按钮打开系统设置"
+                        },
                         Toast.LENGTH_SHORT
                     ).show()
                     delay(4_000L)
@@ -225,6 +278,52 @@ internal fun ListenerHealthScreen(
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
         )
         checks.forEach { check -> LimitRow(check) }
+        // Shizuku 已运行但未授权：给出一键授权入口（与 GKD 的交互一致，由用户点击触发）
+        if (shizukuAlive && !shizukuGranted) {
+            Button(
+                onClick = {
+                    if (!ShizukuController.requestPermission()) {
+                        Toast.makeText(
+                            context,
+                            "未检测到 Shizuku 服务，请先安装并启动 Shizuku",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("授权 Shizuku（免 adb 自愈）")
+            }
+            Text(
+                "授权后小狐会执行一次 pm grant，此后即使 Shizuku 未常驻、没有电脑，也能自动修复无障碍与通知监听。",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (DeviceLimitChecker.isAggressiveOem()) { // §5.64：把"需手动确认"变成一键直达
+            Button(
+                onClick = {
+                    val ok = com.ltt.gkd.util.OemSettingsIntents.openAutoStart(context)
+                    if (!ok) {
+                        Toast.makeText(
+                            context,
+                            "未找到自启动设置页，请在系统设置中手动允许小狐自启动",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        com.ltt.gkd.util.OemSettingsIntents.openAppDetails(context) // 退回应用详情
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("打开自启动设置（防止被系统清理）")
+            }
+            Text(
+                "提示：vivo 还需在「耗电管理」中把小狐设为“不限制”。仅在最近任务里锁定不够——" +
+                    "系统清理器（com.bbk.theme 等）仍可强制停止应用，停止后任何自愈代码都无法运行。",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(Modifier.height(20.dp))
         }
     }

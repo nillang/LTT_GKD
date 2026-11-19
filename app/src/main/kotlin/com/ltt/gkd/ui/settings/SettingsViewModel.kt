@@ -96,16 +96,19 @@ class SettingsViewModel(
     fun setKeepAliveAlways(enabled: Boolean) {
         scope.launch {
             settings.setKeepAliveAlways(enabled)
+            val ctx = com.ltt.gkd.App.get() // 应用上下文
+            val svc = android.content.Intent(ctx, com.ltt.gkd.service.KeepAliveService::class.java) // 保活服务意图
             if (enabled) { // §5.59 P2：开启即拉起保活服务（不等开机广播/掉绑事件），前台 UI 拉起 FGS 不受后台限制
                 runCatching {
-                    val ctx = com.ltt.gkd.App.get() // 应用上下文
-                    val svc = android.content.Intent(ctx, com.ltt.gkd.service.KeepAliveService::class.java) // 保活服务意图
                     if (android.os.Build.VERSION.SDK_INT >= 26) { // Android 8+ 前台启动
                         ctx.startForegroundService(svc) // 前台启动
                     } else { // 低版本
                         ctx.startService(svc) // 普通启动
                     }
                 }.onFailure { com.ltt.gkd.util.Logger.w("常驻保活开启后拉起服务失败，下次开机/掉绑时自动生效", it) } // 失败仅记 warn
+            } else { // §5.63：关闭常驻后立即退场，恢复"仅掉绑空窗期临时驻留"
+                runCatching { ctx.stopService(svc) }
+                    .onFailure { com.ltt.gkd.util.Logger.d("常驻保活关闭后停止服务失败", it) }
             }
         }
     }

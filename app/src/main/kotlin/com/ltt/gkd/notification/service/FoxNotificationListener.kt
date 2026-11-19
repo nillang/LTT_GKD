@@ -105,7 +105,16 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
         val reason = ListenerHealthCoordinator.classifyDisconnect(this)  // 断连原因码
         instance = null  // 关键：清空实例，避免看门狗被陈旧引用骗过（历史缺陷）
         ListenerHealthCoordinator.onDisconnected(this, reason)  // 落盘断连 + 按退避调度重绑
-        Logger.w("event=listener_disconnected reason=${reason.code}")  // 结构化断连事件
+        // 结构化事件补 enabled 字段：vivo FORCE STOP 与"用户撤销授权"在回调上无法区分，
+        // 只有 enabled=true 且实例消失才说明是系统侧冻结（可据此判 FORCE_STOPPED_SUSPECT）
+        val stillEnabled = NotificationManagerCompat.getEnabledListenerPackages(this)
+            .contains(packageName)  // 系统授权列表是否仍含本包
+        Logger.event(
+            Logger.Level.W,
+            "listener_disconnected",
+            "reason" to reason.code,
+            "enabled" to stillEnabled
+        )  // 结构化断连事件（与协调器日志合并为一条，避免重复计数）
         // requestRebind 由协调器按退避执行：立即狂刷在 ColorOS 上被证伪（10-23/24 成功 0 次）
         ServiceWatchdog.scheduleQuickCheck(this)  // WorkManager 兜底复核（Alarm 之外的二级保障）
     }

@@ -3,9 +3,13 @@
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
@@ -71,6 +75,7 @@ import com.ltt.gkd.ui.theme.LTTGKDTheme
 import com.ltt.gkd.util.CrashGuard
 import com.ltt.gkd.util.globalAdapter
 import com.ltt.gkd.util.launchSafe
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -83,6 +88,9 @@ import kotlinx.coroutines.launch
  * 适合本应用体量小、页面简单的场景。无障碍服务状态在 ON_RESUME 时刷新。
  */
 class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentActivity
+
+    /** 最近一次从本应用跳转无障碍设置页的时间（elapsedRealtime，0=从未跳转）。 */
+    private var a11ySettingsLaunchedAt = 0L
 
     private val repo: RuleRepository get() = App.get().repo // 规则仓库，使用全局共享单例
 
@@ -97,6 +105,27 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                 // 这样可避免应用崩溃后服务重启期间误显示"已关闭"
                 var serviceOn by remember { // 声明可变状态 serviceOn
                     mutableStateOf(isAccessibilityEnabled()) // 初始值用系统设置状态判断
+                }
+                // 过渡态：用户刚从系统设置返回、系统还没完成绑定的窗口（vivo 实测 5-8 秒）。
+                // 这段时间按钮不再显示"未开启"（会让人以为没开成功），而是"正在连接"。
+                var servicePending by remember { mutableStateOf(false) }
+                // 订阅服务实例的状态流，连接成功的瞬间立即把 UI 纠正为"运行中"。
+                LaunchedEffect(Unit) {
+                    SkipAccessibilityService.connected.collect { connectedNow ->
+                        serviceOn = if (connectedNow) true else isAccessibilityEnabled()
+                        if (connectedNow) servicePending = false // 绑定完成，退出过渡态
+                    }
+                }
+                // §5.63 常驻保活默认开启：用户打开应用即拉起保活前台服务（前台 UI 拉 FGS 不受后台限制），
+                // 让进程在无障碍正常时也有独立的 FGS 锚点，而不是只在掉绑空窗期才驻留
+                LaunchedEffect(Unit) {
+                    app.settings.keepAliveAlways.collect { alwaysOn ->
+                        if (!alwaysOn) return@collect // 用户显式关闭则不拉起
+                        runCatching {
+                            val svc = Intent(this@MainActivity, com.ltt.gkd.service.KeepAliveService::class.java)
+                            if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc) else startService(svc)
+                        }.onFailure { com.ltt.gkd.util.Logger.w("常驻保活服务拉起失败，下次开机/掉绑时自动生效", it) }
+                    }
                 }
                 // 通知访问权限状态（§10.3，ON_RESUME 刷新：从系统"通知使用权"授权页返回即更新设置页横幅）
                 var notifGranted by remember { // 声明可变状态 notifGranted
@@ -119,10 +148,42 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                     }
                 }
                 val lifecycleOwner = LocalLifecycleOwner.current // 取当前生命周期所有者
+                // 首装引导（方案 2026-11-19）：首次启动自动进入保活体检一次，打开即落盘标记；
+                // 之后从设置页「保活体检」随时进入，不再自动打扰
+                LaunchedEffect(Unit) {
+                    if (app.settings.keepAliveGuideDone.first()) return@LaunchedEffect
+                    app.settings.setKeepAliveGuideDone(true)
+                    runCatching {
+                        startActivity(
+                            Intent(this@MainActivity, com.ltt.gkd.ui.guide.KeepAliveGuideActivity::class.java)
+                        )
+                    }.onFailure { com.ltt.gkd.util.Logger.d("保活体检引导打开失败", it) }
+                }
                 DisposableEffect(lifecycleOwner) { // 注册生命周期副作用
                     val observer = LifecycleEventObserver { _, e -> // 创建事件观察者
                         if (e == Lifecycle.Event.ON_RESUME) { // 当事件为 ON_RESUME
                             serviceOn = isAccessibilityEnabled() // 刷新服务运行状态
+                            // 快速识别（2026-11-19）：系统写 Secure 与绑定是异步的，vivo 实测返回后
+                            // 需 5-8 秒才完成。旧实现 1s×6 次轮询容易整段落在绑定窗口内、全程显示"未开启"。
+                            // 现在：刚从无障碍设置页返回时先进入"正在连接"过渡态 + 250ms 高频补查 10 秒。
+                            val justReturned = a11ySettingsLaunchedAt > 0L &&
+                                SystemClock.elapsedRealtime() - a11ySettingsLaunchedAt < 10 * 60 * 1000L
+                            if (!serviceOn) {
+                                if (justReturned) servicePending = true // 不显示"未开启"，避免误判失败
+                                app.appScope.launch {
+                                    repeat(40) { // 250ms × 40 = 10 秒
+                                        delay(250L)
+                                        if (isAccessibilityEnabled()) {
+                                            serviceOn = true
+                                            servicePending = false
+                                            return@launch
+                                        }
+                                    }
+                                    servicePending = false // 10 秒仍未开启：确实没开成功
+                                }
+                            } else {
+                                servicePending = false // 已开启，无需过渡态
+                            }
                             notifGranted = FoxNotificationListener.isPermissionGranted(this@MainActivity) // 刷新通知权限状态（§10.3）
                             postNotifGranted = hasPostNotificationPermission() // 刷新系统通知权限（用户可能从系统设置返回）
                             // 重新加载规则：重新读取设备应用列表，让"新安装应用"的规则从待激活状态自动进入生效列表
@@ -131,6 +192,34 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                     }
                     lifecycleOwner.lifecycle.addObserver(observer) // 注册观察者
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) } // 离开时移除观察者
+                }
+                // 无障碍开关的写入观察（2026-11-19）：vivo 在确认框点「允许」后由系统异步写 Secure，
+                // ContentObserver 能在写入瞬间把 UI 切到"已开启"，比轮询快一个数量级（通常 <100ms）。
+                DisposableEffect(Unit) {
+                    val contentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean, uri: Uri?) {
+                            if (isAccessibilityEnabled()) {
+                                serviceOn = true // 系统已写入：立即显示已开启（绑定完成由 connected 流接管）
+                                servicePending = false
+                            } else if (SkipAccessibilityService.instance == null) {
+                                serviceOn = false // 用户主动关闭且无实例
+                            }
+                        }
+                    }
+                    val resolver = contentResolver
+                    runCatching {
+                        resolver.registerContentObserver(
+                            Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+                            false,
+                            contentObserver
+                        )
+                        resolver.registerContentObserver(
+                            Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),
+                            false,
+                            contentObserver
+                        )
+                    }.onFailure { com.ltt.gkd.util.Logger.d("无障碍设置观察注册失败，退回轮询", it) }
+                    onDispose { runCatching { resolver.unregisterContentObserver(contentObserver) } }
                 }
 
                 // 订阅自动更新排程：开关或间隔变化时重新排程（启动时也会执行一次，确保排程存在）
@@ -158,10 +247,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                         confirmButton = { // 确认按钮
                             TextButton(onClick = { // 点击跳无障碍设置
                                 crashInfo = null // 关闭弹窗
-                                startActivity( // 跳转无障碍设置
-                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) // 无障碍 Action
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈
-                                )
+                                openA11ySettingsWithHint() // 带确认弹窗提示的跳转（vivo 直接返回会被判拒绝）
                             }) { Text("去开启") }
                         },
                         dismissButton = { // 取消按钮
@@ -225,6 +311,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                             when (tab) { // 按 Tab 切换页面
                                 0 -> HomeScreen( // 首页
                                     serviceOn = serviceOn, // 服务运行状态
+                                    servicePending = servicePending, // 已开启但系统尚未绑定完成（过渡态）
                                     totalSkip = totalSkip, // 累计跳过次数
                                     totalBlocked = totalBlocked, // 累计拦截通知数（§10.4 任务⑥双支柱）
                                     onBlockedClick = { // 点击累计拦截 → 拦截记录页（§5.46：查看趋势图/拦截明细/静默来源）
@@ -234,13 +321,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                         )
                                     },
                                     onToggleService = { // 点击电源按钮/去系统设置按钮
-                                        val ok = runCatching { // 系统设置页也可能被 ROM 拦截
-                                            startActivity( // 跳转系统无障碍设置
-                                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) // 无障碍设置 Action
-                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈标记
-                                            )
-                                        }.isSuccess
-                                        if (!ok) toast("无法打开系统无障碍设置，请手动到 设置 → 辅助功能 操作") // 兜底提示
+                                        openA11ySettingsWithHint() // 带确认弹窗提示的跳转，内部已兜底失败提示
                                     },
                                     onViewHistory = { showHistory = true }, // 查看历史按钮
                                     onResetTotal = { // 重置累计按钮
@@ -271,10 +352,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                     settings = app.settings, // 设置存储
                                     serviceOn = serviceOn, // 服务状态
                                     onOpenAccessibility = { // 开启无障碍
-                                        startActivity( // 跳转无障碍设置
-                                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) // 无障碍 Action
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈
-                                        )
+                                        openA11ySettingsWithHint() // 带确认弹窗提示的跳转
                                     },
                                     onOpenLogs = { // 打开日志
                                         openActivitySafely( // 跳转失败时提示而不是静默无响应
@@ -314,6 +392,12 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                         )
                                     },
                                     postNotifGranted = postNotifGranted, // 系统通知权限状态
+                                    onOpenKeepAliveGuide = { // 打开保活体检页（2026-11-19）
+                                        openActivitySafely(
+                                            com.ltt.gkd.ui.guide.KeepAliveGuideActivity::class.java,
+                                            "无法打开保活体检页，请稍后重试"
+                                        )
+                                    },
                                     onRequestPostNotif = { // 设置页点击"开启通知权限"
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) { // Android 13+
                                             postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) // 运行时权限请求
@@ -415,6 +499,23 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
     private fun openActivitySafely(target: Class<*>, failMsg: String) {
         runCatching { startActivity(Intent(this, target)) } // 尝试跳转
             .onFailure { toast(failMsg) } // 失败给出可见反馈
+    }
+
+    /**
+     * 跳转无障碍设置并提示确认弹窗（§5.63）。
+     *
+     * vivo/OriginOS 开启无障碍后会弹「允许 / 卸载 / 禁止」确认框；直接返回会被判定为拒绝，
+     * 系统自动把开关关掉——这正是"开启后回到小狐仍显示未开启"的真机复现路径。
+     */
+    private fun openA11ySettingsWithHint() {
+        a11ySettingsLaunchedAt = SystemClock.elapsedRealtime() // 记录跳转时间，返回后进入"正在连接"过渡态
+        toast("开启后请在系统弹窗点「允许」，否则开关会自动关闭")
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure { toast("无法打开无障碍设置，请到系统设置中手动开启") }
     }
 
     private fun hasPostNotificationPermission(): Boolean { // 检测系统通知是否可用

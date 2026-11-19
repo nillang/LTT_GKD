@@ -32,5 +32,17 @@
 -keep class com.ltt.gkd.App { *; }
 -keep class com.ltt.gkd.service.SkipAccessibilityService { *; }
 
+# Shizuku UserService（§5.64）：由 Shizuku 在特权进程里通过 Class.newInstance() 反射实例化。
+# R8 看不到任何 new 调用，会删掉构造器并重命名类，实测报
+# `InstantiationException: java.lang.Class<B3.w> cannot be instantiated`，
+# 导致 pm grant / cmd notification 等特权命令全部失败（release 包静默不生效）。
+-keep class com.ltt.gkd.service.ShellServiceImpl { <init>(); *; }
+-keep interface com.ltt.gkd.service.IShellService { *; }
+-keep class com.ltt.gkd.service.IShellService$Stub { *; }
+-keep class com.ltt.gkd.service.IShellService$Stub$Proxy { *; }
+# Shizuku 客户端（binder 通过 ContentProvider 暴露，反射面需保留）
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+
 # Moshi 反射回退（KSP 生成的 adapter 已覆盖，此为兜底）
 -keep class com.squareup.moshi.adapters.** { *; }

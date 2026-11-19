@@ -102,6 +102,9 @@ open class RuleRepository(private val context: Context) {  // 规则仓库类，
         /** 已安装应用缓存的有效期（毫秒）。 */
         private const val INSTALLED_CACHE_TTL_MS = 10 * 60 * 1000L
 
+        /** 内置规则在 assets 下的目录名。 */
+        private const val ASSETS_RULES_DIR = "rules"
+
         /** 当前支持的最高规则集格式版本（n2：未知版本拒绝加载，避免按错误语义解析）。 */
         const val MAX_RULE_SET_VERSION = 1
     }
@@ -160,6 +163,19 @@ open class RuleRepository(private val context: Context) {  // 规则仓库类，
     private var installedPackagesAt: Long = 0L
 
     /**
+     * 上次成功加载时的规则数据版本指纹（§5.63）。
+     *
+     * 无障碍重连会触发 reload（5 天 415 次），但规则文件通常根本没变——
+     * 把"文件名+大小+修改时间+内置清单+失效计数"拼成指纹，未变化时直接跳过全量解析。
+     */
+    @Volatile
+    private var lastDataVersion: String? = null
+
+    /** 数据版本失效计数：包变更/本地规则写入等无法从文件元数据可靠体现的变化用它强制换版本。 */
+    @Volatile
+    private var versionNonce: Long = 0L
+
+    /**
      * 失效已安装应用缓存。
      *
      * 调用时机：安装/卸载应用后（B5 的包变更广播），以及用户手动刷新规则时。
@@ -168,6 +184,7 @@ open class RuleRepository(private val context: Context) {  // 规则仓库类，
     fun invalidateInstalledPackages() {
         installedPackagesCache = null
         installedPackagesAt = 0L
+        versionNonce++ // 已安装集合变化必须重新过滤，禁止被数据版本短路
     }
 
     private fun installedPackages(): Set<String> {
@@ -205,6 +222,11 @@ open class RuleRepository(private val context: Context) {  // 规则仓库类，
 
     /** 真正的加载逻辑；调用方必须已持有 [reloadLock]。 */
     private suspend fun reloadInternal() {
+        val dataVersion = computeDataVersion() // 规则数据版本指纹
+        if (dataVersion == lastDataVersion) { // 数据未变化：跳过全量解析（重连触发的高频 reload 直接零成本）
+            Logger.d("规则数据版本未变化，跳过全量解析") // 记录短路
+            return // 直接复用上一份快照
+        }
         // 1. 内置（仅保留已安装应用的规则 + 通用兜底规则）
         val installedPkgs = installedPackages()  // 带 TTL 缓存的已安装包名集合
         val builtInRs = readBuiltInRules()  // 读取所有内置规则集（文件名 → RuleSet）
@@ -260,8 +282,32 @@ open class RuleRepository(private val context: Context) {  // 规则仓库类，
             overrides = overrides,
             installedPackagesVersion = installedPackagesAt
         )
+        lastDataVersion = dataVersion // 只有成功合并才记录版本，失败下次仍会重试
         reloadExecutionCount++  // 观测实际合并次数
         Logger.i("规则仓库就绪：合并后 ${merged.size} 条")  // 输出信息日志
+    }
+
+    /**
+     * 计算规则数据版本指纹（§5.63）。
+     *
+     * 覆盖所有会影响合并结果的输入：内置清单（随 APK 变化）、本地/订阅目录下每个 .json
+     * 的文件名+大小+修改时间、以及无法从文件元数据体现的失效计数（[versionNonce]）。
+     */
+    private fun computeDataVersion(): String {
+        val sb = StringBuilder() // 指纹缓冲
+        sb.append("nonce=").append(versionNonce).append('|') // 显式失效计数
+        runCatching {
+            context.assets.list(ASSETS_RULES_DIR)?.sorted()?.forEach { sb.append(it).append(';') } // 内置清单
+        }
+        listOf(localDir, subscribedDir).forEach { dir -> // 本地与订阅目录
+            sb.append('|')
+            dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } // 只统计规则文件
+                ?.sortedBy { it.name } // 排序保证指纹稳定
+                ?.forEach { f ->
+                    sb.append(f.name).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
+                }
+        }
+        return sb.toString() // 作为版本指纹
     }
 
     // ---------- 本地规则写入 ----------
@@ -307,6 +353,7 @@ open class RuleRepository(private val context: Context) {  // 规则仓库类，
         )
         localDir.mkdirs() // 双保险：写入前确保目录存在（Robolectric 下构造函数时 mkdirs 可能未生效）
         File(localDir, fileName).writeText(ruleSetAdapter.toJson(rs))
+        versionNonce++ // 文件内容可能同长度同秒写入，显式换版本保证 reload 不被短路
         Logger.i("本地规则已保存 -> $fileName")
         true
     }.getOrElse {
@@ -326,6 +373,7 @@ open class RuleRepository(private val context: Context) {  // 规则仓库类，
             val file = File(localDir, "${LOCAL_FILE_PREFIX}$safeId.json")  // 定位规则文件
             val ok = if (file.exists()) file.delete() else false  // 文件存在则删除，否则视为失败
             if (ok) {
+                versionNonce++ // 删除属于输入变化，显式换版本防短路
                 reloadInternal()  // 删除成功则重新合并（已持锁，不再嵌套获取）
                 servedReloads.set(requestedReloads.get())  // 本次合并已覆盖排队中的 reload 请求
             }

@@ -31,7 +31,9 @@
     <!-- P0：监听健康告警（常驻不可滑除，直到监听恢复或功能关闭；附「立即重绑」+「服务健康」双动作） -->
     <string name="listener_alert_title">小狐通知监听已断开</string>
     <string name="listener_alert_text">原因：%1$s；已尝试重绑 %2$d 次。自动重绑在本机型常无效，请到通知使用权页面把小狐的开关关掉再打开。此通知会在恢复后自动消失。</string>
+    <string name="listener_alert_force_stopped_text">小狐被系统强制停止，通知监听无法自动恢复。点击打开小狐并停留几秒即可解除系统冻结；若仍未恢复，再到通知使用权页面把开关关掉再打开。</string>
     <string name="listener_alert_action">立即重绑</string>
+    <string name="listener_alert_settings_action">通知使用权</string>
     <string name="listener_disabled_title">通知监听未授权</string>
     <string name="listener_disabled_text">系统未启用小狐的通知使用权，通知过滤无法工作。点击前往授权。</string>
     <string name="listener_health_title">服务健康</string>
@@ -75,9 +77,11 @@
         <!-- 《宝莲灯》1999 -->
         <item>爱就一个字，我只说一次~</item>
     </string-array>
-    <!-- 开机保活服务前台通知（§10.6 P0-2：重启后无障碍未恢复的空窗期短暂存在，恢复后自动退场） -->
+    <!-- 保活服务前台通知：常驻模式显示"保活运行中"，掉绑空窗期显示"正在恢复服务" -->
     <string name="keepalive_foreground_title">小狐正在恢复服务</string>
     <string name="keepalive_foreground_text">等待无障碍服务恢复，恢复后本通知自动消失</string>
+    <string name="keepalive_hold_title">小狐保活运行中</string>
+    <string name="keepalive_hold_text">前台服务常驻，掉绑时自动尝试恢复；可在设置页关闭常驻保活</string>
 
     <!-- 应用列表/白名单 -->
     <string name="app_list_all">全部</string>

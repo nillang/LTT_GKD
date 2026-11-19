@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
 import com.ltt.gkd.util.Logger
+import com.ltt.gkd.util.SecureSettingsList
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 无障碍服务程序化自恢复工具（§10.6 P1-1，参照 GKD fixA11yService 实现）。
@@ -29,6 +32,16 @@ object A11yFixer { // 自恢复工具对象
     /** 移除→加回之间的延时（毫秒）：太短系统不重启绑定，太长恢复慢，GKD 实测值域内取中。 */
     private const val REBIND_DELAY_MS = 500L // 重绑延时
 
+    /** 路径 A（列表不含本服务）的最小重试间隔：被系统反复移除时高频写设置无意义且耗电。 */
+    private const val PATH_A_MIN_INTERVAL_MS = 5 * 60 * 1000L // 5 分钟冷却
+
+    /** 路径 A 冷却时间的持久化（进程被杀后仍需生效）。 */
+    private const val FIX_PREFS = "a11y_fixer_state" // 文件名
+    private const val KEY_LAST_PATH_A_AT = "last_path_a_at" // 上次路径 A 时间键
+
+    /** Shizuku UserService 绑定超时（毫秒）：服务端异常时回调不来，超时后按失败处理。 */
+    private const val USER_SERVICE_TIMEOUT_MS = 10_000L
+
     /**
      * 检查 WRITE_SECURE_SETTINGS 是否已授权。
      *
@@ -46,14 +59,54 @@ object A11yFixer { // 自恢复工具对象
      *
      * @return true 表示 Shizuku 已运行且已授权本应用
      */
-    fun isShizukuAvailable(): Boolean = runCatching { // 可用性检查护栏
-        rikka.shizuku.Shizuku.pingBinder() && // Shizuku 服务在运行
-                rikka.shizuku.Shizuku.checkSelfPermission() == // 检查本应用权限
-                android.content.pm.PackageManager.PERMISSION_GRANTED // 已授权（标准权限码）
-    }.getOrDefault(false) // 任何异常（未安装/未运行）按不可用处理
+    fun isShizukuAvailable(): Boolean = ShizukuController.hasPermission() // 统一由 ShizukuController 判定
 
     /** 已绑定的 Shizuku 壳服务实例（缓存，掉线时置空）。 */
     @Volatile private var shellService: IShellService? = null // 壳服务缓存引用
+
+    /** 绑定参数与连接回调：解绑时必须成对回传，故随绑定一起保存。 */
+    @Volatile private var shellArgs: rikka.shizuku.Shizuku.UserServiceArgs? = null // 绑定参数
+    @Volatile private var shellConn: android.content.ServiceConnection? = null // 连接回调
+
+    /** 绑定互斥：启动期自授权与无障碍自愈可能并发触发，避免重复拉起两个特权进程。 */
+    private val bindMutex = Mutex() // 进程内串行化
+
+    /**
+     * 通过 Shizuku 以 shell 身份执行一条命令（§5.64）。
+     *
+     * 供"明文命令即可修复"的场景复用（如通知监听 `cmd notification allow_listener`），
+     * 避免每个调用方各写一遍 Shizuku 绑定逻辑。
+     *
+     * 命令执行完立即解绑并停止特权进程：UserService 的 `daemon(false)` 在 vivo 上
+     * 不会随客户端进程死亡自动回收（实测每次 App 启动都多留一个 :shell 进程），
+     * 因此改为"用完即断"。命令本身是低频的（授权一次、监听重绑偶发），代价可接受。
+     *
+     * @return 退出码；-1 表示 Shizuku 不可用或执行失败
+     */
+    suspend fun runShellCommand(context: Context, command: String): Int {
+        if (!isShizukuAvailable()) return -1 // 未安装/未运行/未授权
+        val shell = ensureShellService(context) ?: return -1 // 绑定壳服务
+        val code = try {
+            runCatching { shell.exec(command) } // shell 身份执行
+                .onFailure { Logger.w("Shizuku 命令执行失败：$command", it) }
+                .getOrDefault(-1)
+        } finally {
+            releaseShellService() // 用完即断，不留常驻特权进程
+        }
+        Logger.i("event=shizuku_exec code=$code cmd=$command") // 命令结果留痕，便于排查自愈失败
+        return code
+    }
+
+    /** 解绑并停止 Shizuku 特权进程（失败仅记录，不影响命令结果）。 */
+    private fun releaseShellService() {
+        val args = shellArgs ?: return // 未绑定过
+        val conn = shellConn ?: return // 未绑定过
+        shellService = null // 清缓存
+        shellArgs = null
+        shellConn = null
+        runCatching { rikka.shizuku.Shizuku.unbindUserService(args, conn, true) } // remove=true 停止进程
+            .onFailure { Logger.d("Shizuku UserService 解绑失败（特权进程可能残留）", it) }
+    }
 
     /**
      * 通过 Shizuku 授予 WRITE_SECURE_SETTINGS（§10.6 P2-3，参照 GKD PrivilegeContext.grantSelf）。
@@ -62,19 +115,21 @@ object A11yFixer { // 自恢复工具对象
      * `pm grant`——授权永久有效（重启保留），此后所有恢复走 App 内直写路径
      * （更快、不依赖 Shizuku 是否在运行）。
      *
+     * 供 Shizuku 授权成功的回调立即调用，也可在 fixA11yService 内作为兜底。
+     *
      * @return true 表示授权成功（此后 [hasSecureSettingsPermission] 为 true）
      */
-    private suspend fun grantSecureSettingsViaShizuku(context: Context): Boolean { // Shizuku 授权路径
+    suspend fun grantSelf(context: Context): Boolean { // Shizuku 一次性自授权
+        if (hasSecureSettingsPermission(context)) return true // 已授权：幂等短路，避免重复 pm grant
         if (!isShizukuAvailable()) { // Shizuku 不可用前置拦截
             Logger.d("Shizuku 不可用（未安装/未运行/未授权），跳过 Shizuku 授权路径") // 记录 debug
             return false // 直接失败
         }
-        val shell = ensureShellService(context) ?: return false // 绑定壳服务（失败即返回）
-        val code = runCatching { // 执行护栏
-            shell.exec("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS") // shell 身份授权
-        }.onFailure { // 执行失败
-            Logger.w("Shizuku pm grant 执行失败", it) // 记录 warn
-        }.getOrDefault(-1) // 异常按失败码
+        // 一次性 pm grant：成功后永久有效，后续恢复走 App 内直写（更快、不依赖 Shizuku 常驻）
+        val code = runShellCommand(
+            context,
+            "pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
+        )
         return code == 0 // 退出码 0 = 成功
     }
 
@@ -85,25 +140,43 @@ object A11yFixer { // 自恢复工具对象
      */
     private suspend fun ensureShellService(context: Context): IShellService? { // 壳服务绑定
         shellService?.let { return it } // 已绑定直接复用
-        return runCatching { // 绑定护栏
-            kotlinx.coroutines.suspendCancellableCoroutine<IShellService?> { cont -> // 挂起等待回调
-                val args = rikka.shizuku.Shizuku.UserServiceArgs( // UserService 参数
-                    ComponentName(context, ShellServiceImpl::class.java) // 实现类组件
-                ).daemon(false) // 非守护模式（用完即断，不常驻 Shizuku 进程）
-                rikka.shizuku.Shizuku.bindUserService(args, object : android.content.ServiceConnection { // 绑定
-                    override fun onServiceConnected(name: ComponentName?, binder: android.os.IBinder?) { // 绑定成功
-                        val svc = IShellService.Stub.asInterface(binder) // 转 AIDL 接口
-                        shellService = svc // 缓存实例
-                        if (cont.isActive) cont.resumeWith(Result.success(svc)) // 恢复协程
+        return bindMutex.withLock { // 并发调用串行化：只允许一次真实绑定
+            shellService?.let { return@withLock it } // 等锁期间可能已被别的协程绑好
+            runCatching { // 绑定护栏
+                // 超时保护：Shizuku 进程异常时 onServiceConnected 可能永不回调，避免协程永久挂起
+                kotlinx.coroutines.withTimeoutOrNull(USER_SERVICE_TIMEOUT_MS) {
+                    kotlinx.coroutines.suspendCancellableCoroutine<IShellService?> { cont -> // 挂起等待回调
+                        val args = rikka.shizuku.Shizuku.UserServiceArgs( // UserService 参数
+                            ComponentName(context, ShellServiceImpl::class.java) // 实现类组件
+                        ).daemon(false) // 非守护模式（用完即断，不常驻 Shizuku 进程）
+                            // Shizuku 13 要求必填：缺失会在 bindUserService 内抛
+                            // NullPointerException: process name suffix must not be null（实测 13.6/13.7）
+                            .processNameSuffix("shell") // 进程名后缀，用于在 Shizuku 侧区分 UserService
+                        val conn = object : android.content.ServiceConnection {
+                            override fun onServiceConnected(name: ComponentName?, binder: android.os.IBinder?) {
+                                val svc = IShellService.Stub.asInterface(binder) // 转 AIDL 接口
+                                shellService = svc // 缓存实例
+                                if (cont.isActive) cont.resumeWith(Result.success(svc)) // 恢复协程
+                            }
+
+                            override fun onServiceDisconnected(name: ComponentName?) { // 绑定断开
+                                shellService = null // 清空缓存（下次重绑）
+                            }
+                        }
+                        shellArgs = args // 保存参数与回调，供 releaseShellService 成对解绑
+                        shellConn = conn
+                        rikka.shizuku.Shizuku.bindUserService(args, conn) // 发起绑定
                     }
-                    override fun onServiceDisconnected(name: ComponentName?) { // 绑定断开
-                        shellService = null // 清空缓存（下次重绑）
+                }.also {
+                    if (it == null) { // 超时：清理半绑定状态，避免回调迟到后残留特权进程
+                        Logger.w("Shizuku UserService 绑定超时（${USER_SERVICE_TIMEOUT_MS}ms），按失败处理")
+                        releaseShellService()
                     }
-                })
-            }
-        }.onFailure { // 绑定失败
-            Logger.w("Shizuku UserService 绑定失败", it) // 记录 warn
-        }.getOrNull() // 失败返回 null
+                }
+            }.onFailure { // 绑定失败
+                Logger.w("Shizuku UserService 绑定失败", it) // 记录 warn
+            }.getOrNull() // 失败返回 null
+        } // withLock 结束
     }
 
     /**
@@ -120,7 +193,7 @@ object A11yFixer { // 自恢复工具对象
     suspend fun fixA11yService(context: Context): Boolean { // 恢复入口（挂起）
         if (!hasSecureSettingsPermission(context)) { // 未授权直写权限
             // §10.6 P2-3：Shizuku 备用通道——一次性 pm grant 后转直写（grant 成功即永久有效）
-            val granted = grantSecureSettingsViaShizuku(context) // 尝试授权
+            val granted = grantSelf(context) // 尝试授权
             if (!granted || !hasSecureSettingsPermission(context)) { // 授权失败或未生效
                 Logger.d("自恢复未授权（WRITE_SECURE_SETTINGS 缺失且 Shizuku 通道不可用），跳过 fixA11y") // 记录 debug
                 return false // 直接失败
@@ -130,36 +203,27 @@ object A11yFixer { // 自恢复工具对象
         return runCatching { // 写设置护栏：任何异常都按失败处理，不影响调用方
             val target = ComponentName(context, SkipAccessibilityService::class.java) // 本服务组件
                 .flattenToString() // 展平为 "包名/类名"（系统存储格式）
-            val resolver = context.contentResolver // 内容解析器
-            val current = Settings.Secure.getString( // 读取当前启用列表
-                resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES // 安全表无障碍服务键
-            ) ?: "" // 空列表兜底为空串
-            val enabled = current.split(':') // 冒号分隔的多服务列表
-                .filter { it.isNotBlank() } // 去空项
+            val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES // 安全表无障碍服务键
+            val enabled = SecureSettingsList.read(context, key) // 当前启用列表
             if (target in enabled) { // 路径 B：已含但绑定故障
                 Logger.i("fixA11y 路径B：列表已含本服务，执行移除→延时→加回强制重绑") // 记录路径
-                val without = enabled.filter { it != target } // 移除本服务
-                Settings.Secure.putString( // 第一步：移除
-                    resolver, // 解析器
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, // 目标键
-                    without.joinToString(":") // 重新拼接（可能为空串）
-                ) // 移除完成
-                kotlinx.coroutines.delay(REBIND_DELAY_MS) // 关键延时：等待系统消化移除事件
-                Settings.Secure.putString( // 第二步：加回
-                    resolver, // 解析器
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, // 目标键
-                    (without + target).joinToString(":") // 移除项 + 本服务
-                ) // 加回完成
+                SecureSettingsList.removeThenAdd(context, key, target, REBIND_DELAY_MS) // 强制重绑
             } else { // 路径 A：列表不含（被移除）
+                // 5 分钟冷却：vivo 等 ROM 会持续把服务踢出列表，KeepAliveService 30 秒轮询若每次都
+                // 追加，等于持续写 Secure 表却始终被系统覆盖，纯属空转
+                val prefs = context.getSharedPreferences(FIX_PREFS, Context.MODE_PRIVATE) // 冷却持久化
+                val now = System.currentTimeMillis() // 当前时间
+                val last = prefs.getLong(KEY_LAST_PATH_A_AT, 0L) // 上次路径 A 时间
+                if (now - last < PATH_A_MIN_INTERVAL_MS) { // 冷却中
+                    Logger.d("fixA11y 路径A 冷却中（${(now - last) / 1000}s/${PATH_A_MIN_INTERVAL_MS / 1000}s），跳过写设置")
+                    return false // 直接失败（不写设置）
+                }
+                prefs.edit().putLong(KEY_LAST_PATH_A_AT, now).apply() // 记录本次尝试
                 Logger.i("fixA11y 路径A：列表不含本服务，直接追加并打开总开关") // 记录路径
-                Settings.Secure.putString( // 追加本服务
-                    resolver, // 解析器
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, // 目标键
-                    (enabled + target).joinToString(":") // 现有项 + 本服务
-                ) // 追加完成
+                SecureSettingsList.removeThenAdd(context, key, target, REBIND_DELAY_MS) // 追加本服务
             }
             Settings.Secure.putInt( // 无论哪条路径，确保总开关打开
-                resolver, // 解析器
+                context.contentResolver, // 解析器
                 Settings.Secure.ACCESSIBILITY_ENABLED, // 总开关键
                 1 // 开启
             ) // 总开关置开

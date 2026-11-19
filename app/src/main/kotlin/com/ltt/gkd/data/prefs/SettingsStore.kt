@@ -47,8 +47,12 @@ class SettingsStore(private val context: Context) {  // 设置存储类
     /** 1px 悬浮窗保活通道（R-M14）：默认关闭，用户在设置页显式开启后才挂载。 */
     val keepAliveOverlayEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEPALIVE_OVERLAY] ?: false }  // 悬浮窗保活开关，默认 false
     suspend fun setKeepAliveOverlay(enabled: Boolean) = context.dataStore.edit { it[KEY_KEEPALIVE_OVERLAY] = enabled }  // 设置悬浮窗保活开关
-    /** 常驻保活开关（§5.59 P2）：开启后 KeepAliveService 双健康也不退场，前台服务成为常态锚点（GKD 同款，默认关）。 */
-    val keepAliveAlways: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEPALIVE_ALWAYS] ?: false }  // 常驻保活开关 Flow，默认 false
+    /**
+     * 常驻保活开关（§5.63 起默认开启）：KeepAliveService 双健康也不退场，
+     * 前台服务成为常态进程锚点（GKD 同款），降低被清理器/主题引擎击杀概率。
+     * 用户可在设置页显式关闭，关闭后恢复"仅掉绑空窗期临时驻留"。
+     */
+    val keepAliveAlways: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEPALIVE_ALWAYS] ?: true }  // 常驻保活开关 Flow，默认 true
     suspend fun setKeepAliveAlways(enabled: Boolean) = context.dataStore.edit { it[KEY_KEEPALIVE_ALWAYS] = enabled }  // 设置常驻保活开关
     /** 当前拦截模式 ID（§10.5 N2-a）：smart / standard / strict；默认智能模式（§5.46 观察模式移除）。 */
     val notificationMode: Flow<String> = context.dataStore.data.map { prefs ->  // 当前模式 Flow
@@ -135,6 +139,10 @@ class SettingsStore(private val context: Context) {  // 设置存储类
     /** 标记官方规则源已播种（首次启动自动添加官方源后置 true）。 */
     suspend fun setOfficialSourceSeeded(v: Boolean) = context.dataStore.edit { it[KEY_OFFICIAL_SEEDED] = v }  // 设置官方源播种标记
 
+    /** 是否已展示过保活体检引导（首次启动自动进入一次，之后不再打扰）。 */
+    val keepAliveGuideDone: Flow<Boolean> = context.dataStore.data.map { it[KEY_GUIDE_DONE] ?: false }  // 体检引导标记
+    suspend fun setKeepAliveGuideDone(v: Boolean) = context.dataStore.edit { it[KEY_GUIDE_DONE] = v }  // 记录已展示
+
     companion object {  // 静态键定义
         private val KEY_LOG = booleanPreferencesKey("log_enabled")  // 日志开关键
         private val KEY_OCR = booleanPreferencesKey("ocr_enabled")  // OCR 开关键
@@ -153,5 +161,6 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_GH_TOKEN = stringPreferencesKey("github_token")  // GitHub Token 键（加密存储）
         private val KEY_GIST_ID = stringPreferencesKey("gist_id")  // Gist ID 键
         private val KEY_NOTIF_ASKED = booleanPreferencesKey("notif_permission_asked")  // 通知权限首次请求标记键
+        private val KEY_GUIDE_DONE = booleanPreferencesKey("keepalive_guide_done")  // 保活体检引导已展示标记键
     }
 }

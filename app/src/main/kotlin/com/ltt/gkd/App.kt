@@ -95,6 +95,9 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         // 看门狗：服务崩溃/被系统回收后可能不再自动重绑（真机实测 ColorOS 上 Crashed 常驻甚至被移除），
         // 启动时立即检查一次 + 每 15 分钟周期检查，掉绑时发"点击重新开启"通知——G7 崩溃自恢复的最后兜底。
         ServiceWatchdog.ensureScheduled(this) // 排程看门狗周期任务（15 分钟）
+        // §5.64：系统级闹钟与 WorkManager 并行——后者在国产 ROM 上常被延迟数小时，
+        // 闹钟是进程被普通回收后仍能重新拉起执行自愈的通道（开机广播里也会再排一次）
+        com.ltt.gkd.service.WatchdogAlarm.schedule(this)
         appScope.launch { // 启动即检查一次（用户打开小狐即可发现服务未运行）
             ServiceWatchdog.checkOnce(this@App) // 复用周期任务的检查逻辑
             // 监听健康：开关判断已收敛进 check() 内部——开启则排程/重绑/告警，
@@ -103,6 +106,17 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         }
         registerScreenWatchdogReceiver() // 注册进程级亮屏看门狗触发器（§5.40 E1：解锁时顺带检查掉绑）
         seedOfficialSource() // 播种官方规则源（首次启动自动添加默认订阅地址并同步）
+        // §5.64：已授权 Shizuku 但 WRITE_SECURE_SETTINGS 缺失（覆盖安装/换机后常见）时自动补授权。
+        // 放在进程启动而非健康页，保证"用户从不打开健康页"也能自愈；无 Shizuku 时零成本空转。
+        appScope.launch {
+            runCatching {
+                if (com.ltt.gkd.service.ShizukuController.hasPermission() &&
+                    !com.ltt.gkd.service.A11yFixer.hasSecureSettingsPermission(this@App)
+                ) {
+                    com.ltt.gkd.service.A11yFixer.grantSelf(this@App)
+                }
+            }.onFailure { Logger.d("启动期 Shizuku 自授权失败，等待下次启动或手动触发", it) }
+        }
     }
 
     /**

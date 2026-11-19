@@ -24,7 +24,9 @@ data class HealthInput(
      * 为什么不复用 lastDisconnectedAt：重启后监听若从未绑定成功，系统不会回调
      * onListenerDisconnected，该字段可能是 0 或上一轮的陈旧值，用它做衰减判定不可靠。
      */
-    val attemptsWindowStartAt: Long = 0L
+    val attemptsWindowStartAt: Long = 0L,
+    /** 连续"已启用但实例不存在"的检查次数；见 [ListenerHealthStore.recordUnbound]。 */
+    val unboundStreak: Int = 0
 )
 
 data class HealthDecision(
@@ -75,7 +77,22 @@ object ListenerHealthMonitor {
 
     private val BACKOFF_MS = longArrayOf(30_000L, 120_000L, 600_000L, 1_800_000L, 1_800_000L)
 
+    /**
+     * 判定 FORCE_STOPPED_SUSPECT 需要连续出现的"已启用但未绑定"次数。
+     *
+     * 10 次按退避节奏（30s→2m→10m）约 10 分钟内即可达成；阈值过小会把系统重绑竞态
+     * 误判为冻结，过大则告警来得太晚（11-15 实测掉线 14 小时无人察觉）。
+     */
+    const val FORCE_STOP_STREAK = 10
+
+    /** FORCE STOP 怀疑态的重试序列：30s → 2m → 5m → 15m 封顶（requestRebind 已证伪，不再高频唤醒）。 */
+    private val FORCE_STOP_BACKOFF_MS = longArrayOf(30_000L, 120_000L, 300_000L, 900_000L)
+
     fun backoffFor(attempt: Int): Long = BACKOFF_MS[attempt.coerceIn(0, BACKOFF_MS.lastIndex)]
+
+    /** 怀疑态按连续次数取退避；超过末尾固定 15 分钟。 */
+    fun forceStopBackoffFor(streakIndex: Int): Long =
+        FORCE_STOP_BACKOFF_MS[streakIndex.coerceIn(0, FORCE_STOP_BACKOFF_MS.lastIndex)]
 
     /** 退避序列累计时长；与 [ATTEMPTS_DECAY_MS] 的相对关系是衰减窗口取值的硬约束。 */
     fun totalBackoffMs(): Long = BACKOFF_MS.sum()
@@ -112,6 +129,20 @@ object ListenerHealthMonitor {
         val decay = shouldDecay(input)
         val attempts = if (decay) 0 else input.attempts
         val reason = if (input.instancePresent) "probe_failed" else "unbound"
+
+        // 连续 N 次"已启用但实例不存在"= 极可能是厂商 FORCE STOP（系统 enabled 列表仍含本包，
+        // requestRebind 永远失败）。保留 ALERT 语义（告警 + 低频重绑），但改用 15 分钟封顶的
+        // 怀疑态退避，避免继续以 30 秒频率空转唤醒。
+        if (!input.instancePresent && input.unboundStreak >= FORCE_STOP_STREAK) {
+            return HealthDecision(
+                action = HealthAction.ALERT,
+                reason = "force_stopped",
+                attempt = input.attempts,
+                nextCheckAt = input.now + forceStopBackoffFor(input.unboundStreak - FORCE_STOP_STREAK),
+                shouldRebind = true,
+                decayAttempts = false
+            )
+        }
 
         if (attempts >= MAX_ATTEMPTS) {
             // 能进入本分支说明 decay 为 false（衰减会把计数归零，从而走下面的 REBIND）
