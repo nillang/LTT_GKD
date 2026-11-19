@@ -3,8 +3,11 @@ package com.ltt.gkd.ui.guide
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,9 +43,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +67,7 @@ import com.ltt.gkd.service.SkipAccessibilityService
 import com.ltt.gkd.ui.health.ListenerHealthActivity
 import com.ltt.gkd.ui.theme.LTTGKDTheme
 import com.ltt.gkd.util.OemSettingsIntents
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -100,7 +109,9 @@ private data class GuideItem(
     val status: GuideStatus,
     val actionLabel: String? = null,
     val action: (() -> Unit)? = null,
-    val optional: Boolean = false
+    val optional: Boolean = false,
+    val manualKey: String? = null, // 无系统接口的项：用户手动确认的持久化键
+    val confirmed: Boolean = false // 该项是否已被用户手动确认
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,26 +121,63 @@ internal fun KeepAliveGuideScreen(
     onFinish: () -> Unit,
     autoRefresh: Boolean = true // 测试可关闭 ON_RESUME 刷新
 ) {
-    var items by remember { mutableStateOf(buildItems(context)) }
+    val confirmedSet by App.get().settings.keepAliveManualConfirmed.collectAsState(initial = emptySet())
+    var items by remember { mutableStateOf(buildItems(context, confirmedSet)) }
     var showUninstallPrompt by remember { mutableStateOf(false) } // 结束时是否询问卸载 Shizuku
     val shizukuInstalled = remember { isPackageInstalled(context, SHIZUKU_PACKAGE) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val latestConfirmed = rememberUpdatedState(confirmedSet) // 观察器里读最新值，避免闭包过期
 
-    // 从系统设置页返回后立即复检，避免用户看到过期状态
+    // 从系统设置页返回后立即复检 + 页面停留期间每秒刷新（vivo 绑定约 5-8 秒，
+    // 用户盯着页面时也必须能变绿，不能只在重新进页面时才更新）
     DisposableEffect(lifecycleOwner, autoRefresh) {
         if (!autoRefresh) return@DisposableEffect onDispose { }
+        val refresh = { items = buildItems(context, latestConfirmed.value) }
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                items = buildItems(context)
-            }
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        // 无障碍开关写入观察：系统写 Secure 的瞬间就刷新，不等 1 秒轮询
+        val contentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) = refresh()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+                false,
+                contentObserver
+            )
+            context.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),
+                false,
+                contentObserver
+            )
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { context.contentResolver.unregisterContentObserver(contentObserver) }
+        }
+    }
+
+    // 1 秒轮询：覆盖监听服务实例、手动确认等没有广播的变化
+    LaunchedEffect(autoRefresh, confirmedSet) {
+        if (!autoRefresh) return@LaunchedEffect
+        var lastConnected: Boolean? = null // 只在状态翻转时记一条日志，便于真机排查
+        while (true) {
+            delay(1000L)
+            val connectedNow = SkipAccessibilityService.instance != null
+            if (connectedNow != lastConnected) {
+                com.ltt.gkd.util.Logger.i("event=guide_a11y connected=$connectedNow")
+                lastConnected = connectedNow
+            }
+            items = buildItems(context, confirmedSet)
+        }
     }
 
     val required = items.filter { !it.optional && it.status != GuideStatus.MANUAL }
     val passed = required.count { it.status == GuideStatus.OK }
-    val manualCount = items.count { it.status == GuideStatus.MANUAL && !it.optional }
+    val manualConfirmed = listOf("autostart", "recents").count { it in confirmedSet }
 
     Scaffold(
         topBar = {
@@ -152,10 +200,10 @@ internal fun KeepAliveGuideScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "核心项 $passed/${required.size} 已通过" + if (manualCount > 0) " · 另有 $manualCount 项需手动确认" else "",
+                "核心项 $passed/${required.size} 已通过 · 手动项 $manualConfirmed/2 已确认",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (passed == required.size) MaterialTheme.colorScheme.primary
+                color = if (passed == required.size && manualConfirmed == 2) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.error
             )
             Text(
@@ -164,7 +212,12 @@ internal fun KeepAliveGuideScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            items.forEach { item -> GuideRow(item) }
+            items.forEach { item ->
+                GuideRow(item) { key, value ->
+                    // 手动项确认：落盘后由 Flow 触发重组，秒级变绿
+                    scope.launch { App.get().settings.setKeepAliveManualConfirmed(key, value) }
+                }
+            }
 
             Spacer(Modifier.size(4.dp))
             if (shizukuInstalled) { // 用户主动要求：引导最后提示可手动卸载 Shizuku
@@ -219,9 +272,9 @@ internal fun KeepAliveGuideScreen(
     }
 }
 
-/** 单行体检项：状态图标 + 标题/说明 + 右侧动作按钮。 */
+/** 单行体检项：状态图标 + 标题/说明 + 右侧动作按钮；无系统接口的项带"我已设置"勾选。 */
 @Composable
-private fun GuideRow(item: GuideItem) {
+private fun GuideRow(item: GuideItem, onManualChange: (String, Boolean) -> Unit) {
     val (icon, tint) = when (item.status) {
         GuideStatus.OK -> Icons.Filled.CheckCircle to MaterialTheme.colorScheme.primary
         GuideStatus.WARN -> Icons.Filled.Warning to MaterialTheme.colorScheme.error
@@ -237,6 +290,20 @@ private fun GuideRow(item: GuideItem) {
             Column(Modifier.weight(1f)) {
                 Text(item.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Text(item.detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val key = item.manualKey
+                if (key != null) { // 无公开接口的项：由用户确认，持久化后不再反复提示
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = item.confirmed,
+                            onCheckedChange = { onManualChange(key, it) }
+                        )
+                        Text(
+                            if (item.confirmed) "已确认设置" else "我已设置",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
             item.action?.let { act ->
                 OutlinedButton(onClick = act) { Text(item.actionLabel ?: "去开启", fontSize = 12.sp) }
@@ -246,14 +313,22 @@ private fun GuideRow(item: GuideItem) {
 }
 
 /** 组装全部体检项（每次调用实时取状态，不做缓存）。 */
-private fun buildItems(context: Context): List<GuideItem> {
+private fun buildItems(context: Context, confirmed: Set<String>): List<GuideItem> {
     val a11yEnabled = a11yEnabledInSettings(context)
     val a11yConnected = SkipAccessibilityService.instance != null
+    // vivo 会周期性解绑再重绑（实测 10-20 秒一次）。已启用 + 60 秒内连接过即视为可用，
+    // 否则用户会看到"已开启却显示正在绑定"的假阴性（2026-11-19 真机实证）
+    val recentlyConnected = SkipAccessibilityService.lastConnectedAt > 0L &&
+        android.os.SystemClock.elapsedRealtime() - SkipAccessibilityService.lastConnectedAt < 60_000L
+    val a11yOk = a11yConnected || (a11yEnabled && recentlyConnected)
     val listenerEnabled = NotificationManagerCompat.getEnabledListenerPackages(context)
         .contains(context.packageName)
     val listenerConnected = FoxNotificationListener.instance != null
     val batteryExempt = context.getSystemService(PowerManager::class.java)
         ?.isIgnoringBatteryOptimizations(context.packageName) == true
+    val batteryConfirmed = "battery" in confirmed // 厂商"不限制"未进 AOSP 白名单时由用户确认
+    val autoStartConfirmed = "autostart" in confirmed
+    val recentsConfirmed = "recents" in confirmed
     val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
     val shizuku = A11yFixer.isShizukuAvailable()
 
@@ -262,10 +337,11 @@ private fun buildItems(context: Context): List<GuideItem> {
             title = "无障碍服务",
             detail = when {
                 a11yConnected -> "已连接，广告跳过正常"
-                a11yEnabled -> "已启用，正在等待系统连接（约 10 秒）"
+                a11yOk -> "已开启（系统正在重新绑定，属正常抖动）"
+                a11yEnabled -> "系统已开启，正在绑定服务（通常 5-8 秒）"
                 else -> "未开启，广告跳过无法工作"
             },
-            status = if (a11yConnected) GuideStatus.OK else GuideStatus.WARN,
+            status = if (a11yOk) GuideStatus.OK else GuideStatus.WARN,
             actionLabel = "去开启",
             action = { openA11ySettings(context) }
         ),
@@ -281,11 +357,17 @@ private fun buildItems(context: Context): List<GuideItem> {
             action = { openActivity(context, ListenerHealthActivity::class.java) }
         ),
         GuideItem(
-            title = "电池优化豁免",
-            detail = if (batteryExempt) "已加入白名单" else "未加入白名单，后台可能被系统限制",
-            status = if (batteryExempt) GuideStatus.OK else GuideStatus.WARN,
+            title = "电池 / 耗电管理",
+            detail = when {
+                batteryExempt -> "系统白名单已生效，后台不受电池优化限制"
+                batteryConfirmed -> "已手动确认为「不限制」"
+                else -> "未设置：请在系统设置中把耗电策略设为「不限制」"
+            },
+            status = if (batteryExempt || batteryConfirmed) GuideStatus.OK else GuideStatus.WARN,
             actionLabel = "去设置",
-            action = { requestIgnoreBatteryOptimizations(context) }
+            action = { requestIgnoreBatteryOptimizations(context) },
+            manualKey = "battery", // 厂商"不限制"不写入 AOSP 白名单时，允许用户确认
+            confirmed = batteryConfirmed
         ),
         GuideItem(
             title = "通知权限",
@@ -296,27 +378,26 @@ private fun buildItems(context: Context): List<GuideItem> {
         ),
         GuideItem(
             title = "自启动",
-            detail = "系统不提供查询接口，请在系统设置中允许小狐自启动",
-            status = GuideStatus.MANUAL,
+            detail = if (autoStartConfirmed) "已手动确认（系统不提供查询接口）"
+            else "系统不提供查询接口，请开启后勾选下方「我已设置」",
+            status = if (autoStartConfirmed) GuideStatus.OK else GuideStatus.MANUAL,
             actionLabel = "去设置",
             action = {
                 if (!OemSettingsIntents.openAutoStart(context)) {
                     OemSettingsIntents.openAppDetails(context)
                     Toast.makeText(context, "未找到自启动页，请在应用详情中查找", Toast.LENGTH_LONG).show()
                 }
-            }
-        ),
-        GuideItem(
-            title = "耗电管理",
-            detail = "请在系统设置中把耗电策略设为「不限制」",
-            status = GuideStatus.MANUAL,
-            actionLabel = "应用详情",
-            action = { OemSettingsIntents.openAppDetails(context) }
+            },
+            manualKey = "autostart",
+            confirmed = autoStartConfirmed
         ),
         GuideItem(
             title = "最近任务锁",
-            detail = "在最近任务界面下拉小狐卡片（或长按）加锁，防止一键清理",
-            status = GuideStatus.MANUAL
+            detail = if (recentsConfirmed) "已手动确认"
+            else "在最近任务界面下拉小狐卡片加锁，完成后勾选下方「我已设置」",
+            status = if (recentsConfirmed) GuideStatus.OK else GuideStatus.MANUAL,
+            manualKey = "recents",
+            confirmed = recentsConfirmed
         ),
         GuideItem(
             title = "Shizuku 特权通道（可选）",

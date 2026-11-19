@@ -84,6 +84,17 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         val connected: StateFlow<Boolean> = _connected.asStateFlow() // 对外只读状态流
 
         /**
+         * 最近一次成功连接的时刻（elapsedRealtime；0 = 本次进程内从未连接）。
+         *
+         * vivo 实测：无障碍服务已启用的情况下，系统仍会周期性解绑再重绑（10-20 秒一次，
+         * 日志里表现为"已断开 → 10 秒后已连接"）。UI 若严格用 instance != null 判断，
+         * 就会在抖动窗口里误报"未连接/正在绑定"。判定"当前是否可用"应结合本字段做宽限。
+         */
+        @Volatile
+        var lastConnectedAt: Long = 0L // 最近连接时刻
+            private set
+
+        /**
          * 探测并缓存系统级 enableSelf（API 36+ 的公开方法，compileSdk 35 编译期不可见）。
          *
          * 实测部分 vivo 系统 sdk=37 仍无此方法（NoSuchMethodException 650 次）。
@@ -127,6 +138,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
     override fun onServiceConnected() { // 入口：服务连接成功回调
         super.onServiceConnected() // 调用父类初始化
         instance = this // 置位静态实例引用
+        lastConnectedAt = android.os.SystemClock.elapsedRealtime() // 记录连接时刻（UI 宽限判定用）
         _connected.value = true // 通知 UI：服务已连接（首页可立即从"未开启"切到"运行中"）
         // 启动前台服务保活：Android 12+ 要求无障碍服务声明 foregroundServiceType 才能启动前台，
         // 前台服务不会被系统轻易杀掉（即使 ColorOS/OPPO 等国产 ROM 也会优先保留），
@@ -354,8 +366,10 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
      * @return 是否调用父类解绑逻辑
      */
     override fun onUnbind(intent: Intent?): Boolean { // 入口：解绑回调
-        instance = null // 清空静态引用
-        _connected.value = false // 通知 UI 重新以系统设置判断状态
+        // 只清理"自己"的静态引用：系统重建服务时可能先连上新实例、再回调旧实例的 onUnbind，
+        // 无条件置空会抹掉新实例引用，导致 UI（保活体检等）长期误判"未连接"（2026-11-19 实证）
+        if (instance === this) instance = null // 只清自己的引用
+        if (instance == null) _connected.value = false // 通知 UI 重新以系统设置判断状态（新实例在场则保持 true）
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) } // 清理前台通知
         runCatching { ocr?.close() } // 关闭 OCR 资源，忽略异常
         KeepAliveOverlay.remove(this, keepAliveOverlayView) // §10.6 P2-2：移除 1px 悬浮窗（避免窗口泄漏）

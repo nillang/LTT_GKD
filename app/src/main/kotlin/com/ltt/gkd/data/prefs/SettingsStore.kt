@@ -143,6 +143,20 @@ class SettingsStore(private val context: Context) {  // 设置存储类
     val keepAliveGuideDone: Flow<Boolean> = context.dataStore.data.map { it[KEY_GUIDE_DONE] ?: false }  // 体检引导标记
     suspend fun setKeepAliveGuideDone(v: Boolean) = context.dataStore.edit { it[KEY_GUIDE_DONE] = v }  // 记录已展示
 
+    /**
+     * 保活体检的"手动确认"项（2026-11-19）。
+     *
+     * 自启动、厂商耗电管理、最近任务锁都没有公开查询接口，无法真实检测；
+     * 由用户点"我已设置"确认并持久化，避免每次进页面都显示未完成（假阴性）。
+     * 键值：battery / autostart / recents。
+     */
+    val keepAliveManualConfirmed: Flow<Set<String>> =
+        context.dataStore.data.map { it[KEY_GUIDE_MANUAL] ?: emptySet() }
+    suspend fun setKeepAliveManualConfirmed(key: String, confirmed: Boolean) = context.dataStore.edit {
+        val current = it[KEY_GUIDE_MANUAL] ?: emptySet()
+        it[KEY_GUIDE_MANUAL] = if (confirmed) current + key else current - key
+    }
+
     companion object {  // 静态键定义
         private val KEY_LOG = booleanPreferencesKey("log_enabled")  // 日志开关键
         private val KEY_OCR = booleanPreferencesKey("ocr_enabled")  // OCR 开关键
@@ -162,5 +176,6 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_GIST_ID = stringPreferencesKey("gist_id")  // Gist ID 键
         private val KEY_NOTIF_ASKED = booleanPreferencesKey("notif_permission_asked")  // 通知权限首次请求标记键
         private val KEY_GUIDE_DONE = booleanPreferencesKey("keepalive_guide_done")  // 保活体检引导已展示标记键
+        private val KEY_GUIDE_MANUAL = stringSetPreferencesKey("keepalive_guide_manual")  // 保活体检手动确认项集合键
     }
 }
