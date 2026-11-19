@@ -31,6 +31,23 @@ object DeviceLimitChecker {
 
     fun check(context: Context): List<LimitCheck> {
         val checks = mutableListOf<LimitCheck>()
+        // 无障碍服务（2026-11-19）：vivo 会在银行/支付/密码/扫码/系统设置等界面主动关闭无障碍，
+        // 这是系统安全保护而非应用故障，独立成行让用户能区分"没开"与"被系统临时停用"
+        val a11yConnected = com.ltt.gkd.service.SkipAccessibilityService.instance != null
+        val a11yEnabled = android.provider.Settings.Secure.getString(
+            context.contentResolver,
+            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        )?.contains("${context.packageName}/") == true
+        checks += LimitCheck(
+            "无障碍服务",
+            if (a11yConnected) LimitStatus.OK else LimitStatus.WARN,
+            when {
+                a11yConnected -> "运行中，广告跳过正常"
+                a11yEnabled -> "已开启但未绑定（系统可能正在安全场景临时停用，离开后自动恢复）"
+                else -> "未开启，广告跳过无法工作"
+            }
+        )
+
         val pm = context.getSystemService(PowerManager::class.java)
         checks += LimitCheck(
             "电池优化豁免",

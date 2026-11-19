@@ -39,7 +39,8 @@ class KeepAliveService : Service() { // 前台保活服务类
         /** 前台通知固定 ID（1001 为无障碍服务占用，此处独立避免覆盖）。 */
         private const val NOTIFY_ID = 1002 // 保活通知 ID
         /** instance 轮询间隔（毫秒）：30 秒平衡实时性与耗电。 */
-        private const val POLL_INTERVAL_MS = 30_000L // 轮询间隔
+        private const val POLL_INTERVAL_MS = 30_000L // 轮询间隔（双健康时的常态周期）
+        private const val RECOVER_POLL_INTERVAL_MS = 8_000L // 掉绑期间的恢复探测周期
     }
 
     /** §10.6 P2-2：可选悬浮窗通道的视图引用（仅用户已授权悬浮窗时挂载，销毁时移除）。 */
@@ -97,7 +98,12 @@ class KeepAliveService : Service() { // 前台保活服务类
         scope.launch { // 轮询协程
             var confirmCount = 0 // 连续确认计数
             while (true) { // 无限轮询，靠退场条件或服务销毁终止
-                delay(POLL_INTERVAL_MS) // 等待一个周期
+                // 动态间隔（2026-11-19）：无障碍正常时 30 秒足够；断开时缩短到 8 秒，
+                // 让敏感场景（银行/扫码/设置）结束后能尽快发现并恢复，而不是干等一个长周期。
+                // 只按无障碍状态判断：通知监听有自己的协调器与闹钟重绑，不需要本服务加速，
+                // 否则用户关闭通知监听功能时会退化成长期 8 秒轮询。
+                val a11yHealthyNow = SkipAccessibilityService.instance != null
+                delay(if (a11yHealthyNow) POLL_INTERVAL_MS else RECOVER_POLL_INTERVAL_MS)
                 val a11yOk = SkipAccessibilityService.instance != null // 无障碍连接状态
                 val listenerGranted = androidx.core.app.NotificationManagerCompat
                     .getEnabledListenerPackages(this@KeepAliveService)

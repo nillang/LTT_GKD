@@ -25,7 +25,7 @@
     <string name="notification_skip_text">已自动跳过 %1$s 广告</string>
     <string name="notification_skip_title">跳过成功</string>
     <string name="notification_watchdog_title">小狐服务未运行</string>
-    <string name="notification_watchdog_text">广告自动跳过已失效，点击重新开启无障碍服务</string>
+    <string name="notification_watchdog_text">广告自动跳过已失效，点击重新开启无障碍服务（银行/支付/扫码界面被系统临时停用属正常保护）</string>
     <!-- §5.59 P1-1：看门狗告警的"一键恢复"按钮（特权通道可用时才显示） -->
     <string name="notification_fix_action">一键恢复</string>
     <!-- P0：监听健康告警（常驻不可滑除，直到监听恢复或功能关闭；附「立即重绑」+「服务健康」双动作） -->

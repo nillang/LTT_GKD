@@ -60,8 +60,15 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
     private const val NOTIFY_MIN_INTERVAL_MS = 5 * 60 * 1000L // 5 分钟内只提醒一次
     /** §5.59 P0-2：启用但未绑定（crashed 态）的怀疑计时阈值——首次发现静默记录，持续超阈值才告警（瞬态绑定竞态不误报）。 */
     private const val SUSPECT_ALERT_MS = 30 * 60 * 1000L // 30 分钟内持续未绑定才告警
-    /** §5.59 P1-1：自动修复（fixA11y）最小间隔——KeepAliveService 30 秒轮询会高频触发，2 分钟节流防刷设置表。 */
-    private const val FIX_MIN_INTERVAL_MS = 2 * 60 * 1000L // 2 分钟节流
+    /**
+     * §5.59 P1-1：自动修复（fixA11y）最小间隔。
+     *
+     * 2026-11-19 调整：2 分钟 → 8 秒。真机日志显示敏感场景（银行/扫码/设置）结束后
+     * 系统会自行解除保护，但 2 分钟节流 + 路径A 5 分钟冷却叠加，最坏要等 6 分钟才恢复。
+     * 真正的防刷职责下沉到 [A11yFixer] 的自适应退避（连续被系统关闭时才拉长间隔），
+     * 这里只保留"防止同一轮多处调用重复触发"的最小间隔。
+     */
+    private const val FIX_MIN_INTERVAL_MS = 8_000L // 8 秒
     /** 上次发送无障碍恢复通知的时间戳（毫秒）；与监听告警冷却分离，互不压制。 */
     @Volatile private var lastA11yNotifyAt = 0L // 上次无障碍提醒时间（进程内去重）
     /** 上次自动修复尝试时间戳（进程内节流；进程被杀重建后重置可接受——修复失败会再次尝试）。 */

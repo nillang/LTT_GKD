@@ -211,6 +211,11 @@ internal fun KeepAliveGuideScreen(
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Text(
+                "提示：进入银行、支付、密码输入、扫码、系统设置等界面时，系统会临时停用小狐的无障碍服务（安全保护），离开后自动恢复，不是故障。",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             items.forEach { item ->
                 GuideRow(item) { key, value ->

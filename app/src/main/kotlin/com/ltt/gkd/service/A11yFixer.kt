@@ -32,12 +32,26 @@ object A11yFixer { // 自恢复工具对象
     /** 移除→加回之间的延时（毫秒）：太短系统不重启绑定，太长恢复慢，GKD 实测值域内取中。 */
     private const val REBIND_DELAY_MS = 500L // 重绑延时
 
-    /** 路径 A（列表不含本服务）的最小重试间隔：被系统反复移除时高频写设置无意义且耗电。 */
-    private const val PATH_A_MIN_INTERVAL_MS = 5 * 60 * 1000L // 5 分钟冷却
+    /**
+     * 路径 A 的自适应退避序列（毫秒）。
+     *
+     * 旧实现是固定 5 分钟冷却，真机实证会把恢复拖成"6 分 25 秒不可用"：
+     * 17:25:03 修好 → 17:25:04 系统又关掉 → 之后 5 分钟内一次都不重试。
+     * 现改为：首次立即修，只有在"刚修好又被关"时才逐级退避（系统安全保护场景），
+     * 一旦稳定超过 [STABLE_RESET_MS] 才重新需要修复，退避清零。
+     */
+    private val PATH_A_BACKOFF_MS = longArrayOf(0L, 10_000L, 20_000L, 45_000L, 90_000L, 180_000L)
+
+    /** 距上次路径 A 不足此值又需要修复 → 判定为"刚修好又被系统关闭"，升级退避。 */
+    private const val RAPID_FLIP_WINDOW_MS = 15_000L
+
+    /** 距上次路径 A 超过此值才再次需要修复 → 说明上次修复稳定生效过，退避清零。 */
+    private const val STABLE_RESET_MS = 60_000L
 
     /** 路径 A 冷却时间的持久化（进程被杀后仍需生效）。 */
     private const val FIX_PREFS = "a11y_fixer_state" // 文件名
     private const val KEY_LAST_PATH_A_AT = "last_path_a_at" // 上次路径 A 时间键
+    private const val KEY_PATH_A_RAPID = "path_a_rapid" // 连续快速翻转次数（退避档位）
 
     /** Shizuku UserService 绑定超时（毫秒）：服务端异常时回调不来，超时后按失败处理。 */
     private const val USER_SERVICE_TIMEOUT_MS = 10_000L
@@ -209,17 +223,34 @@ object A11yFixer { // 自恢复工具对象
                 Logger.i("fixA11y 路径B：列表已含本服务，执行移除→延时→加回强制重绑") // 记录路径
                 SecureSettingsList.removeThenAdd(context, key, target, REBIND_DELAY_MS) // 强制重绑
             } else { // 路径 A：列表不含（被移除）
-                // 5 分钟冷却：vivo 等 ROM 会持续把服务踢出列表，KeepAliveService 30 秒轮询若每次都
-                // 追加，等于持续写 Secure 表却始终被系统覆盖，纯属空转
-                val prefs = context.getSharedPreferences(FIX_PREFS, Context.MODE_PRIVATE) // 冷却持久化
+                // 自适应退避（2026-11-19）：vivo 在银行/支付/密码/扫码/设置等敏感界面会主动关闭
+                // 无障碍并清空列表。此时立即重写会被系统再次撤销，但固定 5 分钟冷却又过长
+                // （真机实证 17:25:03 修好 → 17:25:04 又被关 → 6 分 25 秒才恢复）。
+                // 策略：首次立即修；只有"15 秒内又需要修"才逐级退避到最长 3 分钟；
+                // 距上次超过 1 分钟才再次需要修 = 上次稳定生效过，退避清零。
+                val prefs = context.getSharedPreferences(FIX_PREFS, Context.MODE_PRIVATE) // 退避状态持久化
                 val now = System.currentTimeMillis() // 当前时间
                 val last = prefs.getLong(KEY_LAST_PATH_A_AT, 0L) // 上次路径 A 时间
-                if (now - last < PATH_A_MIN_INTERVAL_MS) { // 冷却中
-                    Logger.d("fixA11y 路径A 冷却中（${(now - last) / 1000}s/${PATH_A_MIN_INTERVAL_MS / 1000}s），跳过写设置")
-                    return false // 直接失败（不写设置）
+                val gap = if (last > 0L) now - last else Long.MAX_VALUE // 距上次尝试
+                var rapid = prefs.getInt(KEY_PATH_A_RAPID, 0) // 当前退避档位
+                if (gap >= STABLE_RESET_MS) { // 上次修复稳定生效过 → 退避清零
+                    rapid = 0
+                } else if (gap < RAPID_FLIP_WINDOW_MS) { // 刚修好又被关 → 升级档位
+                    rapid = (rapid + 1).coerceAtMost(PATH_A_BACKOFF_MS.lastIndex)
                 }
-                prefs.edit().putLong(KEY_LAST_PATH_A_AT, now).apply() // 记录本次尝试
-                Logger.i("fixA11y 路径A：列表不含本服务，直接追加并打开总开关") // 记录路径
+                val backoff = PATH_A_BACKOFF_MS[rapid] // 本档位的等待时长
+                if (gap < backoff) { // 未到下次允许时间
+                    Logger.d("fixA11y 路径A 退避中（${gap / 1000}s/${backoff / 1000}s 档位=$rapid），跳过写设置")
+                    return false // 不写设置
+                }
+                prefs.edit()
+                    .putLong(KEY_LAST_PATH_A_AT, now) // 记录本次尝试
+                    .putInt(KEY_PATH_A_RAPID, rapid) // 持久化档位
+                    .apply()
+                Logger.i(
+                    "fixA11y 路径A：列表不含本服务，直接追加并打开总开关" +
+                        if (rapid > 0) "（连续快速关闭，档位 $rapid）" else ""
+                )
                 SecureSettingsList.removeThenAdd(context, key, target, REBIND_DELAY_MS) // 追加本服务
             }
             Settings.Secure.putInt( // 无论哪条路径，确保总开关打开
