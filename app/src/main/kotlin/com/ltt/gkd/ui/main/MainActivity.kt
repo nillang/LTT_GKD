@@ -166,8 +166,8 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                             // 快速识别（2026-11-19）：系统写 Secure 与绑定是异步的，vivo 实测返回后
                             // 需 5-8 秒才完成。旧实现 1s×6 次轮询容易整段落在绑定窗口内、全程显示"未开启"。
                             // 现在：刚从无障碍设置页返回时先进入"正在连接"过渡态 + 250ms 高频补查 10 秒。
-                            val justReturned = a11ySettingsLaunchedAt > 0L &&
-                                SystemClock.elapsedRealtime() - a11ySettingsLaunchedAt < 10 * 60 * 1000L
+                            val justReturned = a11ySettingsLaunchedAt > 0L
+                            if (justReturned) a11ySettingsLaunchedAt = 0L // 只对紧接着的一次返回生效
                             if (!serviceOn) {
                                 if (justReturned) servicePending = true // 不显示"未开启"，避免误判失败
                                 app.appScope.launch {
