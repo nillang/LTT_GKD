@@ -4,7 +4,9 @@
 
     <!-- 网络订阅规则 -->
     <!-- §5.59 P1-1：WRITE_SECURE_SETTINGS 声明（原 A11yFixer 实现漏声明导致 pm grant 恒失败，
-         恢复时必须保留本声明；signature 级权限由 adb/Shizuku 授予，运行时申请无效） -->
+         恢复时必须保留本声明；signature 级权限由 adb/Shizuku 授予，运行时申请无效）。
+         2026-11-19 补充结论：真机实测本 ROM 会拦截 `adb shell settings put`（连任意键都写不进去），
+         因此该权限是本机唯一可用的设置写入通道，不能移除。 -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />

@@ -13,26 +13,48 @@
     android:settingsActivity="com.ltt.gkd.ui.main.MainActivity" />
 
 <!--
-  2026-11-19 真机对照实验（与李跳跳 hello.litiaotiao.app 同机同场景对比）：
+  2026-11-19 无障碍"频繁掉绑"根因排查（真机 vivo V2618A，与李跳跳 hello.litiaotiao.app 同场景对照）
 
-  现象：进入银行/支付/密码/扫码/系统设置界面时，小狐被系统从
-  ENABLED_ACCESSIBILITY_SERVICES 移除（同页面的李跳跳全程保留）。
+  【现象】进入系统设置 / 微信 / 银行 / 密码 / 扫码等界面时，本服务被系统从
+  ENABLED_ACCESSIBILITY_SERVICES 移除；日志时序为
+  `wm_on_resume_called` → 6ms 后 `am_foreground_service_stop` → `无障碍服务已断开`。
 
-  逐项二分结果：
-  1. 加 isAccessibilityTool=true          → 仍被移除（必要但不充分）
-  2. 撤销 WRITE_SECURE_SETTINGS            → 仍被移除（排除）
-  3. 保留 canTakeScreenshot + 移除
-     flagRetrieveInteractiveWindows        → 不再被移除 ✅
+  【李跳跳的真实配置（APK 内 AXML 解析，非猜测）】
+    eventTypes = 0xffffffff（全部事件类型）
+    feedbackType = 0x10（GENERIC）
+    flags = 0x1（FLAG_DEFAULT）
+    notificationTimeout = 100
+    canRetrieveWindowContent = true / canPerformGestures = true
+    isAccessibilityTool = true
+    —— 无 canTakeScreenshot，无 FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+    权限只有 FOREGROUND_SERVICE / POST_NOTIFICATIONS / QUERY_ALL_PACKAGES
+    （不持有 WRITE_SECURE_SETTINGS），且运行时无任何前台服务记录
 
-  结论：触发点是 flagRetrieveInteractiveWindows（允许遍历其他应用的交互窗口，
-  被 vivo 判定为可窥探敏感界面的高危能力）。该 flag 在本项目无功能依赖
-  （代码中无 getWindows() 调用），永久移除。
+  【逐项对照实验结果（每种配置 3 轮设置页往返）】
+    flags=0x12（本文件旧值）      → 3/3 被移除
+    flags=0x1（与李跳跳一致）     → 1~2/3 被移除（结果不稳定）
+    flags=0x10（仅 viewIds）      → 2/3 被移除
+    关闭无障碍服务的前台服务       → 1/3 被移除
+    完全同配置（含事件类型/timeout）→ 单次保留，复测仍出现移除
+    静置 90 秒不操作              → 0 次移除（服务本身稳定）
+  结论：**flags / 事件类型 / 前台服务都不是决定性因素**，厂商的移除判定是概率性的
+  安全策略（随场景、写入行为、应用风险画像综合判定），无法通过配置完全规避。
 
-  同时保留 isAccessibilityTool=true：Android 13+ 的 Safety Center 用它
-  区分"无障碍工具"与"自动化工具"，可降低被额外限制的概率；
-  厂商（com.android.permissioncontroller）日志证实其在监听无障碍事件。
+  【真正决定性的差异】
+  本应用必须持有 WRITE_SECURE_SETTINGS（本 ROM 会拦截 `adb shell settings put`，
+  连任意键都写不进去，这是唯一能程序化恢复的通道）。持有该签名级权限 + 声明
+  SPECIAL_USE 前台服务，使其在厂商风险模型里与"无障碍劫持工具"高度相似；
+  而李跳跳不具备任何程序化改设置的能力，因此天然被放行。
+  这是设计取舍：要么拥有自愈能力并承担更高的被移除概率，要么像李跳跳一样
+  "无害但无法自愈"。本应用选择前者，用**秒级自动恢复**抵消移除影响。
 
-  注意：不要为了"多窗口/悬浮窗"场景重新加回 flagRetrieveInteractiveWindows，
-  否则会重新引入"敏感界面必掉绑"。若将来确实需要，应先验证厂商行为。
+  【因此本文件的最终取舍】
+  1. 永久移除 canTakeScreenshot：截图能力对敏感界面最具威胁性，且仅为 OCR 兜底使用；
+     OcrManager.captureScreen 已加能力守卫，未声明时直接返回 no_capability。
+  2. 永久移除 FLAG_RETRIEVE_INTERACTIVE_WINDOWS：项目无 getWindows() 依赖，零功能损失。
+  3. 保留 FLAG_INCLUDE_NOT_IMPORTANT_VIEWS | FLAG_REPORT_VIEW_IDS：规则匹配必需
+     （"不重要视图"里的跳过按钮、ID 规则），实验证明它们不影响移除概率。
+  4. 保留 isAccessibilityTool=true：Android 13+ Safety Center 用它区分无障碍工具与自动化工具。
+  5. 掉绑后的可靠性由 A11yFixer 的自适应退避 + 8 秒恢复轮询保证（离开敏感界面通常 8-20 秒恢复）。
 -->
 

@@ -106,7 +106,6 @@ fun SettingsScreen( // 设置主组件
     DisposableEffect(vm) { onDispose { vm.close() } } // 页面销毁时取消 ViewModel 自建作用域
     // 关闭通知过滤时需要立即收尾（撤销常驻告警 + 取消闹钟），故本页需要 Context
     val ctx = LocalContext.current // 当前上下文（applicationContext 由被调方自行取用）
-    val ocr by vm.ocrEnabled.collectAsState(initial = true) // OCR 兜底
     val sub by vm.subscriptionEnabled.collectAsState(initial = false) // 订阅开关
     val skipNoti by vm.skipNotificationEnabled.collectAsState(initial = false) // 跳过通知
     val notiMgr by vm.notificationEnabled.collectAsState(initial = false) // 通知管理总开关（§10.3）
@@ -176,9 +175,12 @@ fun SettingsScreen( // 设置主组件
                 iconBg = if (dark) DarkBlueBadgeBg else BlueBadgeBg, // 蓝色徽章背景（深色适配）
                 iconTint = if (dark) DarkAccentBlue else AccentBlue, // 蓝色前景（深色适配）
                 title = "OCR 兜底",
-                subtitle = "控件树找不到时截图识别",
-                checked = ocr, // 开关状态
-                onCheckedChange = { v -> vm.setOcrEnabled(v) } // ViewModel 异步保存
+                // 2026-11-19：为降低被厂商判定为"高危无障碍工具"的概率，已永久关闭截图能力
+                // （canTakeScreenshot），OCR 因此不可用；如实告知而不是留一个无效开关
+                subtitle = "已为保活稳定性关闭（需要无障碍截图能力）",
+                checked = false, // 无截图能力，恒为关
+                onCheckedChange = { v -> vm.setOcrEnabled(v) }, // 保留回调以便将来恢复能力时直接生效
+                enabled = false // 置灰，避免用户以为能开
             )
             CardDivider() // 分隔线
             ToggleItem( // 详细日志（V/D）
@@ -774,7 +776,8 @@ private fun ToggleItem( // 开关设置项
     subtitle: String,
     checked: Boolean, // 状态
     onCheckedChange: (Boolean) -> Unit, // 切换回调
-    onRowClick: (() -> Unit)? = null // 整行点击回调（默认无）
+    onRowClick: (() -> Unit)? = null, // 整行点击回调（默认无）
+    enabled: Boolean = true // 是否可交互（无底层能力时置灰）
 ) {
     Row( // 横向布局
         Modifier.fillMaxWidth() // 占满
@@ -789,7 +792,7 @@ private fun ToggleItem( // 开关设置项
             Text(subtitle, fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange) // 开关
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled) // 开关
     }
 }
 

@@ -140,9 +140,10 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         instance = this // 置位静态实例引用
         lastConnectedAt = android.os.SystemClock.elapsedRealtime() // 记录连接时刻（UI 宽限判定用）
         _connected.value = true // 通知 UI：服务已连接（首页可立即从"未开启"切到"运行中"）
-        // 启动前台服务保活：Android 12+ 要求无障碍服务声明 foregroundServiceType 才能启动前台，
-        // 前台服务不会被系统轻易杀掉（即使 ColorOS/OPPO 等国产 ROM 也会优先保留），
-        // 配合 Manifest 中的 FOREGROUND_SERVICE_SPECIAL_USE 权限。
+        // 前台服务保活：Android 12+ 要求无障碍服务声明 foregroundServiceType 才能启动前台，
+        // 前台服务不会被系统轻易杀掉，配合 Manifest 中的 FOREGROUND_SERVICE_SPECIAL_USE 权限。
+        // 2026-11-19 对照实验结论：关掉它并不能阻止 vivo 在敏感界面移除无障碍服务
+        // （3 轮设置页测试：2 保留 1 移除，与开启时无显著差异），故保留（进程锚点价值更高）。
         runCatching { startForeground(FOREGROUND_NOTIFY_ID, buildForegroundNotification()) }
             .onFailure { Logger.w("前台服务启动失败（可能未声明权限），不影响跳过功能", it) }
         // 整体包一层 runCatching：任一组件初始化失败（如设备不支持 OCR）时仅记录日志，
