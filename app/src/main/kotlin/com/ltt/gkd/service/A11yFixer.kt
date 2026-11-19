@@ -5,7 +5,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
+import com.ltt.gkd.util.ForegroundResolver
 import com.ltt.gkd.util.Logger
+import com.ltt.gkd.util.ProtectedScenes
 import com.ltt.gkd.util.SecureSettingsList
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,6 +54,18 @@ object A11yFixer { // 自恢复工具对象
     private const val FIX_PREFS = "a11y_fixer_state" // 文件名
     private const val KEY_LAST_PATH_A_AT = "last_path_a_at" // 上次路径 A 时间键
     private const val KEY_PATH_A_RAPID = "path_a_rapid" // 连续快速翻转次数（退避档位）
+
+    /** 方案 A：敏感场景内连续跳过写入的次数（安全阀计数，持久化）。 */
+    private const val KEY_PROTECTED_SKIPS = "protected_skips"
+
+    /**
+     * 敏感场景最多连续跳过的次数。
+     *
+     * 每次路径 A 触发都是一次"服务确实不在了"的证据；若前台判定始终认为是敏感界面，
+     * 最多跳过 [MAX_PROTECTED_SKIPS] 次后强制写入，避免判定长期错误（如无使用情况访问权限
+     * 且事件已过期）导致永不恢复。
+     */
+    private const val MAX_PROTECTED_SKIPS = 2
 
     /** Shizuku UserService 绑定超时（毫秒）：服务端异常时回调不来，超时后按失败处理。 */
     private const val USER_SERVICE_TIMEOUT_MS = 10_000L
@@ -223,12 +237,31 @@ object A11yFixer { // 自恢复工具对象
                 Logger.i("fixA11y 路径B：列表已含本服务，执行移除→延时→加回强制重绑") // 记录路径
                 SecureSettingsList.removeThenAdd(context, key, target, REBIND_DELAY_MS) // 强制重绑
             } else { // 路径 A：列表不含（被移除）
+                val prefs = context.getSharedPreferences(FIX_PREFS, Context.MODE_PRIVATE) // 退避与门控状态持久化
+                // 方案 A（2026-11-19）：敏感场景内跳过写入。
+                // vivo 在银行/支付/密码/扫码/系统设置页会移除无障碍，并在 225~668ms 内撤销我们的
+                // 写回；在用户离开该界面前反复写入只会换来更多撤销。因此判定前台仍属敏感场景时
+                // 直接放弃本次写入（等下一次轮询，届时若已离开就正常恢复）。
+                // 安全阀：连续跳过 MAX_PROTECTED_SKIPS 次后强制写入，防止前台判定长期错误。
+                val scene = ForegroundResolver.lastForeground(context) // 当前前台（可能为 null）
+                if (ProtectedScenes.isProtected(scene)) { // 命中敏感清单
+                    val skips = prefs.getInt(KEY_PROTECTED_SKIPS, 0) // 已连续跳过次数
+                    if (skips < MAX_PROTECTED_SKIPS) { // 未到安全阀
+                        prefs.edit().putInt(KEY_PROTECTED_SKIPS, skips + 1).apply() // 计数 +1
+                        Logger.i(
+                            "event=fixa11y_gate skip reason=protected_scene " +
+                                "pkg=$scene count=${skips + 1}/$MAX_PROTECTED_SKIPS"
+                        )
+                        return false // 跳过本次写入（离开敏感场景后的轮询会正常修复）
+                    }
+                    Logger.i("event=fixa11y_gate bypass reason=safety_valve pkg=$scene") // 安全阀放行
+                }
+                prefs.edit().putInt(KEY_PROTECTED_SKIPS, 0).apply() // 非敏感场景 / 安全阀放行 → 计数清零
                 // 自适应退避（2026-11-19）：vivo 在银行/支付/密码/扫码/设置等敏感界面会主动关闭
                 // 无障碍并清空列表。此时立即重写会被系统再次撤销，但固定 5 分钟冷却又过长
                 // （真机实证 17:25:03 修好 → 17:25:04 又被关 → 6 分 25 秒才恢复）。
                 // 策略：首次立即修；只有"15 秒内又需要修"才逐级退避到最长 3 分钟；
                 // 距上次超过 1 分钟才再次需要修 = 上次稳定生效过，退避清零。
-                val prefs = context.getSharedPreferences(FIX_PREFS, Context.MODE_PRIVATE) // 退避状态持久化
                 val now = System.currentTimeMillis() // 当前时间
                 val last = prefs.getLong(KEY_LAST_PATH_A_AT, 0L) // 上次路径 A 时间
                 val gap = if (last > 0L) now - last else Long.MAX_VALUE // 距上次尝试

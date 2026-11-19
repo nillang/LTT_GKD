@@ -320,6 +320,9 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         val cls = event.className?.toString() // 同步取类名快照
         when (type) { // 按事件类型差异化处理（参考 GKD 扫描间隔，省电关键）
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> { // 窗口切换/弹窗：关键信号，立即处理不延迟
+                // 方案 A 降级信号：记录最后前台包名。服务被系统移除后收不到任何事件，
+                // A11yFixer 在无"使用情况访问"权限时只能靠这份 60 秒内新鲜的缓存判定前台。
+                com.ltt.gkd.util.ForegroundResolver.recordWindowForeground(pkg)
                 handleEvent(pkg, cls, fromWindowState = true) // 立即异步处理（窗口切换标记：§5.41 空闲重入判定）
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> { // 内容变化：高频事件，按包名节流

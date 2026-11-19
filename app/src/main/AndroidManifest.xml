@@ -27,6 +27,14 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <!-- 方案 A：敏感场景门控（2026-11-19）。
+         用途：无障碍服务已被系统移除时，判断用户是否仍在银行/支付/密码/系统设置等界面，
+         若仍在则跳过本次修复写入（写入会在 225~668ms 内被系统撤销）。
+         属于"使用情况访问"特殊权限，只能由用户在系统设置中授予，运行时申请无效；
+         未授予时自动降级为"窗口事件缓存"判定，功能不受影响。 -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
     <!-- 开机自启（§10.6 P0-2：重启后拉起保活服务，缩短无障碍掉绑空窗期） -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

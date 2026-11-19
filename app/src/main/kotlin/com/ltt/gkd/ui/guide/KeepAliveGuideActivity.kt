@@ -66,6 +66,7 @@ import com.ltt.gkd.service.A11yFixer
 import com.ltt.gkd.service.SkipAccessibilityService
 import com.ltt.gkd.ui.health.ListenerHealthActivity
 import com.ltt.gkd.ui.theme.LTTGKDTheme
+import com.ltt.gkd.util.ForegroundResolver
 import com.ltt.gkd.util.OemSettingsIntents
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -336,6 +337,7 @@ private fun buildItems(context: Context, confirmed: Set<String>): List<GuideItem
     val recentsConfirmed = "recents" in confirmed
     val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
     val shizuku = A11yFixer.isShizukuAvailable()
+    val usageAccess = ForegroundResolver.hasUsageAccess(context)
 
     return listOf(
         GuideItem(
@@ -405,6 +407,15 @@ private fun buildItems(context: Context, confirmed: Set<String>): List<GuideItem
             confirmed = recentsConfirmed
         ),
         GuideItem(
+            title = "使用情况访问（可选）",
+            detail = if (usageAccess) "已授予：敏感界面内自动跳过无效修复，恢复更快"
+            else "未授予：授予后进银行/支付/设置页时不再反复无效修复",
+            status = if (usageAccess) GuideStatus.OK else GuideStatus.MANUAL,
+            optional = true,
+            actionLabel = "去授权",
+            action = { openUsageAccessSettings(context) }
+        ),
+        GuideItem(
             title = "Shizuku 特权通道（可选）",
             detail = if (shizuku) "可用（免 adb 自动修复监听/无障碍）"
             else "未启用；不装也能用，装上可免 adb 自愈",
@@ -463,6 +474,17 @@ private fun openAppNotificationSettings(context: Context) {
     if (runCatching { context.startActivity(intent) }.isFailure) {
         OemSettingsIntents.openAppDetails(context)
     }
+}
+
+/** 打开"使用情况访问"授权页（方案 A：前台判定的可选权限）。 */
+private fun openUsageAccessSettings(context: Context) {
+    Toast.makeText(context, "请在列表中找到小狐，打开「使用情况访问」", Toast.LENGTH_LONG).show()
+    val ok = runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }.isSuccess
+    if (!ok) Toast.makeText(context, "当前系统无法打开使用情况访问页", Toast.LENGTH_LONG).show()
 }
 
 /** 打开内部 Activity（失败给出提示，避免"点了没反应"）。 */
