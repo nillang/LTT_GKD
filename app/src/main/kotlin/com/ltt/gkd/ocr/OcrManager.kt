@@ -47,6 +47,14 @@ sealed class OcrAttempt { // OCR 尝试结果密封类
     object Throttled : OcrAttempt() // 未尝试（节流/进行中）
 
     /**
+     * 设备/服务不具备截图能力，整条 OCR 链路不可用（审查 P0-#6）。
+     *
+     * 与 [Throttled] 分开：后者是"这次没试，可能是节流"，本类型是"永远试不了"。
+     * 调用方不得据此写"未跳过"统计——截图都拿不到，等于没有 OCR 证据。
+     */
+    object Unavailable : OcrAttempt() // 无截图能力（整条链路不可用）
+
+    /**
      * 真正执行了截图+识别（已通过节流与 in-flight 两道闸）。
      * @param hit 命中并已点击的规则；未命中为 null
      * @param recognizedSample 识别文本**摘要**（长度+哈希，不含原文）；命中或识别为空时为 null
@@ -144,8 +152,9 @@ class OcrManager(
      *
      * 流程：节流判断 → 截图 → MLKit 识别 → 在文本块中匹配关键词 → 命中后调用 [gesture] 点击。
      *
-     * 返回 [OcrAttempt] 区分两种"未命中"：
+     * 返回 [OcrAttempt] 区分三种"未命中"：
      * - [OcrAttempt.Throttled]：被节流/in-flight 拦下，本次未截图（调用方不应视为"尝试过"）
+     * - [OcrAttempt.Unavailable]：服务未声明 canTakeScreenshot，整条链路不可用（不得污染统计）
      * - [OcrAttempt.Executed]：真正执行了截图+识别（hit 为命中的规则，未命中为 null 并附识别样本）
      *
      * @param rules 待尝试的 OCR 规则列表
@@ -161,6 +170,17 @@ class OcrManager(
         allowFullScreen: Boolean = true
     ): OcrAttempt { // 入口：匹配+点击
         if (rules.isEmpty()) return OcrAttempt.Throttled // 无规则直接返回（未尝试）
+        // 审查 P0-#6：服务已不声明 canTakeScreenshot（真机二分实证该能力是掉绑触发点），
+        // 整条 OCR 链路 100% 空转——11-20 全天 17 次 ocr_trigger 全部 no_capability。
+        // 提前短路：不计触发、不刷 WARN、不把"截图失败"记成"识别不到"污染未跳过统计。
+        if (!hasScreenshotCapability()) { // 无截图能力
+            Logger.sampled(
+                "ocr_no_capability",
+                10 * 60 * 1000L,
+                "OCR 已短路：无障碍服务未声明 canTakeScreenshot（恢复能力前整条链路不可用）"
+            )
+            return OcrAttempt.Unavailable // 不算尝试
+        }
         val now = System.currentTimeMillis() // 当前时间
         if (isOcrBanned(pkg)) { // 固定禁 OCR 包：命中率为 0，直接不做截图
             Logger.sampled("ocr_banned:$pkg", 5 * 60 * 1000L, "OCR 已禁用($pkg)：该包实测命中率过低")
@@ -321,6 +341,13 @@ class OcrManager(
         } finally {
             inFlight.set(false) // 释放 in-flight 标志，允许下一次 OCR
         }
+    }
+
+    @SuppressLint("NewApi") // 首行已做 SDK_INT < R 的运行时守卫，lint 无法跨越 suspend 提前返回识别
+    private fun hasScreenshotCapability(): Boolean { // 内部：截图能力判定
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false // Android 11 以下不支持
+        val caps = runCatching { service.serviceInfo?.capabilities ?: 0 }.getOrDefault(0) // 读取能力位
+        return caps and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT != 0
     }
 
     /**

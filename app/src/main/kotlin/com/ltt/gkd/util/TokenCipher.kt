@@ -22,6 +22,14 @@ object TokenCipher {
     private const val TRANSFORMATION = "AES/GCM/NoPadding" // 加密算法/模式/填充：AES-GCM 无填充
     private const val GCM_TAG_BITS = 128 // GCM 认证标签位数（128 位为最强强度）
     private const val IV_BYTES = 12 // GCM 推荐 IV 长度 12 字节（96 位）
+    /**
+     * 密文版本前缀（审查 P0-#15）。
+     *
+     * 旧实现靠"Base64 解码后长度 ≥ 12 字节"区分密文与旧版明文，而 GitHub PAT
+     * （ghp_ + 36 位，恰好是合法 Base64、解码 30 字节）会被误判为密文 → GCM 解密失败
+     * → 返回空串 → 老用户升级后 Token 静默丢失。加显式前缀后不再靠长度猜。
+     */
+    private const val PREFIX_V1 = "v1:" // 版本前缀
 
     /**
      * 获取或创建 Keystore 中的 AES 密钥。
@@ -81,7 +89,7 @@ object TokenCipher {
             val iv = cipher.iv // GCM 每次加密生成随机 IV
             val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8)) // 加密明文为字节数组
             val combined = iv + ct // 拼接 IV 与密文，便于解密时一并取回
-            Base64.encodeToString(combined, Base64.NO_WRAP) // Base64 编码（无换行）
+            PREFIX_V1 + Base64.encodeToString(combined, Base64.NO_WRAP) // 带版本前缀的 Base64（无换行）
         } catch (e: Exception) {
             com.ltt.gkd.util.Logger.w("Token 加密失败，拒绝明文落盘", e) // 加密失败：fail-closed
             null // 返回 null，由调用方丢弃本次写入
@@ -91,26 +99,53 @@ object TokenCipher {
     /**
      * 解密 Token。
      *
-     * 输入为 [encrypt] 生成的 `Base64(iv + 密文)`；解密后返回明文。
-     * 旧版明文（长度不足 IV）原样返回；密文解不开时返回空串，不把密文当 Token 使用（fail-closed）。
+     * 兼容三种存量形态：
+     * 1. `v1:` 前缀：当前版本密文，解不开返回空串（fail-closed，不把密文当 Token）；
+     * 2. 无前缀且能通过 GCM 认证：上一版本的旧密文，正常返回明文；
+     * 3. 无前缀且解不开：旧版明文（含 GitHub PAT 这类"长得像 Base64"的 Token），原样返回。
      *
-     * @param stored 存储中的 Base64 字符串或旧版明文
-     * @return 解密后的明文；不可解密返回空串
+     * 旧实现对第 3 种走"长度 ≥12 字节即当密文"的猜测，导致 PAT 被误判后静默清空（审查 P0-#15）。
+     *
+     * @param stored 存储中的 `v1:` 密文、旧版密文或旧版明文
+     * @return 解密后的明文；当前版本密文不可解密时返回空串
      */
     fun decrypt(stored: String): String { // 入口：解密 Token
         if (stored.isEmpty()) return "" // 空字符串直接返回
         val key = getOrCreateKey() ?: return "" // 拿不到密钥：视为不可用，返回空而非密文
+        if (stored.startsWith(PREFIX_V1)) { // 当前版本密文
+            return decryptGcm(stored.removePrefix(PREFIX_V1), key) ?: run { // 解密
+                com.ltt.gkd.util.Logger.w("Token 解密失败，按未配置处理") // 记录失败（不带密文）
+                "" // fail-closed：绝不把密文当 Token
+            }
+        }
+        // 无前缀：区分"旧版明文"与"旧版密文"，同时守住"损坏密文返回空串"的既有契约。
+        // 判据是结构而非猜测：本应用的密文必然是标准 Base64（字母表不含 `_`），
+        // 而 GitHub 各代 Token 前缀都带下划线（ghp_ / github_pat_ / gho_ / ghu_ / ghs_），
+        // 因此旧明文一定会在这里解码失败 → 原样返回；能解码且长度够的才按旧密文尝试解密。
+        val decoded = runCatching { Base64.decode(stored, Base64.NO_WRAP) }.getOrNull()
+        if (decoded == null || decoded.size <= IV_BYTES) return stored // 旧版明文（或明显不是密文）
+        return decryptGcm(stored, key) ?: run { // 形似密文但认证失败
+            com.ltt.gkd.util.Logger.w("Token 解密失败（旧版密文损坏），按未配置处理")
+            "" // fail-closed：不把损坏密文当 Token
+        }
+    }
+
+    /**
+     * AES-GCM 解密（无版本前缀的纯 Base64 载荷）。
+     *
+     * @return 明文；格式不符、认证失败或解密异常时返回 null（由调用方决定降级策略）
+     */
+    private fun decryptGcm(base64Payload: String, key: SecretKey): String? { // 无前缀载荷解密
         return try {
-            val combined = Base64.decode(stored, Base64.NO_WRAP) // Base64 解码为字节数组
-            if (combined.size < IV_BYTES) return stored // 不是加密格式，当作旧版明文
+            val combined = Base64.decode(base64Payload, Base64.NO_WRAP) // Base64 解码为字节数组
+            if (combined.size <= IV_BYTES) return null // 不足 IV + 一个密文块：不可能是密文
             val iv = combined.copyOfRange(0, IV_BYTES) // 前 12 字节为 IV
             val ct = combined.copyOfRange(IV_BYTES, combined.size) // 其余为密文
             val cipher = Cipher.getInstance(TRANSFORMATION) // 创建 Cipher
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv)) // 初始化为解密模式并传入 IV 与认证标签长度
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv)) // 初始化解密模式
             String(cipher.doFinal(ct), Charsets.UTF_8) // 解密并按 UTF-8 转字符串
         } catch (e: Exception) {
-            com.ltt.gkd.util.Logger.w("Token 解密失败，按未配置处理", e) // 记录失败
-            "" // 返回空，避免把密文当 Token
+            null // 认证失败/非法 Base64：交给调用方按旧明文处理
         }
     }
 }

@@ -89,12 +89,34 @@ object ForegroundResolver {
      * @return 包名；无法判定（无权限且缓存过期 / 查询异常）时返回 null
      */
     fun lastForeground(context: Context): String? {
+        // 2026-11-20（空窗归因实证）：息屏/锁屏期间系统不会产生新的 MOVE_TO_FOREGROUND，
+        // "5 分钟内最后一个前台包名"必然停在解锁前的界面。真机日志里 03:00:46 解锁、
+        // 03:01:04 服务被移除，门控却仍判定 pkg=com.android.settings，连续跳过 2 次写入，
+        // 把空窗从 47ms 拉到 20 秒。息屏/锁屏时没有任何前台界面可保护，直接返回 null。
+        if (!isInteractiveOrUnlocked(context)) return null // 无可信前台
         if (hasUsageAccess(context)) {
             queryUsageForeground(context)?.let { return it }
         }
         val at = fallbackAt
         if (at > 0L && SystemClock.elapsedRealtime() - at < FALLBACK_FRESH_MS) return fallbackPkg
         return null
+    }
+
+    /**
+     * 屏幕是否处于"亮屏且未锁屏"状态。
+     *
+     * 全部 runCatching：个别 OEM 的 PowerManager/KeyguardManager 会抛异常，
+     * 判定失败时按"可交互"处理（宁可走敏感清单判定，也不误放开保护）。
+     */
+    private fun isInteractiveOrUnlocked(context: Context): Boolean {
+        val interactive = runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive
+        }.getOrNull() ?: true // 拿不到就当亮屏
+        if (!interactive) return false // 息屏
+        val locked = runCatching {
+            (context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager)?.isKeyguardLocked
+        }.getOrNull() ?: false // 拿不到就当未锁
+        return !locked // 亮屏且未锁才算有可信前台
     }
 
     /** 通过 UsageEvents 取窗口内最后一个进入前台的包名；无数据/异常返回 null。 */
@@ -109,9 +131,13 @@ object ForegroundResolver {
         runCatching {
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                @Suppress("DEPRECATION") // MOVE_TO_FOREGROUND 与 ACTIVITY_RESUMED 同值，兼容 API 26+
-                if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                    last = event.packageName
+                when (event.eventType) {
+                    @Suppress("DEPRECATION") // MOVE_TO_FOREGROUND 与 ACTIVITY_RESUMED 同值，兼容 API 26+
+                    UsageEvents.Event.MOVE_TO_FOREGROUND -> last = event.packageName
+                    // 息屏/锁屏会终结"上次前台"的有效性：此后再无新 resume 事件，
+                    // 不清空就会把几十分钟前的敏感应用当成"当前前台"（2026-11-20 实证缺陷）。
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                    UsageEvents.Event.KEYGUARD_SHOWN -> last = null
                 }
             }
         }.onFailure { Logger.w("UsageEvents 读取失败，前台判定降级", it) }

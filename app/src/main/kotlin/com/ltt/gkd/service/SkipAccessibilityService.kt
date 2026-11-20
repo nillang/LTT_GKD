@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -117,12 +118,24 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         }
     }
 
-    // 服务级协程作用域，SupervisorJob 保证子任务异常不会波及兄弟任务
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default) // 服务作用域，Default 调度器
+    // 服务级协程作用域，SupervisorJob 保证子任务异常不会波及兄弟任务。
+    // 用 var 而非 val：系统可能复用同一实例重绑（审查 P0-#5），onUnbind 已 cancel 旧作用域，
+    // 重连时必须换新，否则所有 stateIn/launch 静默失效——服务"假活"。
+    private var scope = newScope() // 服务作用域，Default 调度器
+
+    /** 新建服务作用域（onServiceConnected 发现旧作用域已取消时替换）。 */
+    private fun newScope() = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     // 窗口事件处理器：负责将系统事件分发到规则匹配/OCR/手势执行
     private lateinit var processor: WindowEventProcessor // 延迟初始化的事件处理器
     // OCR 管理器，惰性关闭；可能为 null（设备不支持时）
     private var ocr: OcrManager? = null // OCR 管理器引用
+    /**
+     * 业务组件是否就绪。
+     *
+     * 不用 `::processor.isInitialized` 判定：系统复用同一实例重绑时 lateinit 仍是 true，
+     * 但处理器实际持有的是已取消的作用域（假活）。用显式标志在断开时立即置 false。
+     */
+    @Volatile private var componentsReady = false // 组件就绪标志
     // contentChanged 事件按包名节流：记录每个包名上次处理 contentChanged 的时间戳，
     // 避免高频内容变化事件（如 systemui）每小时数万次唤醒导致耗电。
     private val contentThrottleAt = ConcurrentHashMap<String, Long>() // 包名 → 上次处理 contentChanged 时间戳
@@ -137,6 +150,8 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
      */
     override fun onServiceConnected() { // 入口：服务连接成功回调
         super.onServiceConnected() // 调用父类初始化
+        if (scope.coroutineContext[Job]?.isActive != true) scope = newScope() // P0-#5：旧作用域已取消则换新
+        componentsReady = false // 重连期间旧处理器可能持有已取消的作用域，先禁用事件入口
         instance = this // 置位静态实例引用
         lastConnectedAt = android.os.SystemClock.elapsedRealtime() // 记录连接时刻（UI 宽限判定用）
         _connected.value = true // 通知 UI：服务已连接（首页可立即从"未开启"切到"运行中"）
@@ -174,7 +189,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
      * 这里只暴露服务侧处理入口；服务未连接时调用是安全的空操作。
      */
     internal fun onScreenWake() {
-        if (!::processor.isInitialized) return // 处理器未就绪则跳过
+        if (!componentsReady) return // 处理器未就绪则跳过
         scope.launch { // 异步重置，避免阻塞广播分发线程
             runCatching { processor.onScreenOn() }
                 .onFailure { Logger.d("屏幕亮起重置开屏检测失败", it) }
@@ -299,9 +314,16 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
             scope = scope // 传入服务作用域：事件处理器用它常驻缓存设置快照
         )
         scope.launch { // 启动后台协程加载规则
-            repo.reload() // 异步加载本地 + 订阅的规则
-            Logger.i("无障碍服务已连接，规则就绪") // 记录日志
+            try { // P0-#3：SupervisorJob 不吞异常，reload 抛错会崩进程
+                repo.reload() // 异步加载本地 + 订阅的规则
+                Logger.i("无障碍服务已连接，规则就绪") // 记录日志
+            } catch (ce: CancellationException) { // 服务重绑时作用域取消
+                throw ce // 保留取消语义
+            } catch (t: Throwable) { // 其它异常
+                Logger.w("规则加载失败（服务继续运行，等待下次重载）", t) // 记录 warn 不崩
+            }
         }
+        componentsReady = true // 装配完成，开始接收事件
     }
 
     /**
@@ -312,7 +334,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
      * @param event 系统无障碍事件，可能为 null
      */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { // 入口：事件回调
-        if (event == null || !::processor.isInitialized) return // 空事件或处理器未就绪直接返回
+        if (event == null || !componentsReady) return // 空事件或处理器未就绪直接返回
         // 同步取出所需字段：AccessibilityEvent 在回调返回后会被系统回收/复用，
         // 不能在异步协程里再访问它，否则可能读到脏数据或抛异常。
         val type = event.eventType // 同步取事件类型快照
@@ -370,6 +392,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
      * @return 是否调用父类解绑逻辑
      */
     override fun onUnbind(intent: Intent?): Boolean { // 入口：解绑回调
+        componentsReady = false // 先关事件入口：旧处理器随作用域一起作废
         // 只清理"自己"的静态引用：系统重建服务时可能先连上新实例、再回调旧实例的 onUnbind，
         // 无条件置空会抹掉新实例引用，导致 UI（保活体检等）长期误判"未连接"（2026-11-19 实证）
         if (instance === this) instance = null // 只清自己的引用
@@ -380,6 +403,12 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         keepAliveOverlayView = null // 清空引用
         scope.cancel() // 取消服务作用域内所有协程
         Logger.i("无障碍服务已断开") // 记录日志
+        // 零延迟自愈：onUnbind 是唯一"当场知道"的掉绑信号，此时进程存活、特权通道可用。
+        // 诊断包实证：写入 Secure 设置后系统 13~47ms 即重绑，而原路径最短也要等 8 秒轮询。
+        // 路径 B（移除→加回）自己造成的断开必须跳过，否则会与 500ms 后的加回互相踩踏。
+        if (!A11yFixer.isRebindInProgress()) { // 非自家动作造成的断开
+            ServiceWatchdog.requestImmediateFix(this) // 立即在进程级作用域尝试修复
+        }
         // §5.40 E1：掉绑后排程 30 秒快速复核——ColorOS 会杀缓存进程使动态广播接收器失效，
         // WorkManager 任务可在进程死亡后重新拉起进程执行，是国产 ROM 上唯一可靠的延迟触发通道。
         ServiceWatchdog.scheduleQuickCheck(this) // 排程掉绑快速复核（服务重连时自动取消）

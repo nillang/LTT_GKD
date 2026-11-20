@@ -2,13 +2,14 @@ package com.ltt.gkd.util
 
 import android.content.Context
 import android.util.Log
-import com.ltt.gkd.App
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.PrintWriter
@@ -81,13 +82,15 @@ object Logger {
     private var activeFile: File? = null
     private var rotationIndex = 0
 
-    fun init(context: Context) {
+    fun init(context: Context, logEnabled: Flow<Boolean> = flowOf(true)) {
         if (initialized) return
         synchronized(this) {
             if (initialized) return
             initialized = true
             appContext = context.applicationContext
-            scope.launch { verbose = App.get().settings.logEnabled.first() }
+            // 审查 P1：工具层不得反向依赖 Application 单例（进程重建顺序变化时会直接崩）。
+            // 由调用方注入开关流；默认 flowOf(true) 保留测试与纯 JVM 场景的兼容。
+            scope.launch { verbose = logEnabled.first() }
             consumerJob = scope.launch {
                 val contextRef = context.applicationContext
                 val dir = logDir(contextRef)

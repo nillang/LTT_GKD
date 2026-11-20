@@ -10,11 +10,13 @@ import androidx.core.app.NotificationCompat
 import com.ltt.gkd.App
 import com.ltt.gkd.R
 import com.ltt.gkd.util.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -49,6 +51,15 @@ class KeepAliveService : Service() { // 前台保活服务类
     /** 服务协程作用域：SupervisorJob 保证轮询任务异常不互相波及。 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default) // 服务作用域
 
+    /**
+     * 常驻保活开关（运行期实时值）。
+     *
+     * 审查 P0-#10：原实现只在 onCreate 读一次快照，用户在运行期打开"常驻保活"后
+     * startForegroundService 只走 onStartCommand 不重建 Service，60 秒后仍按旧值 stopSelf，
+     * 常驻保活静默失效。改为持续订阅，轮询每轮读取最新值。
+     */
+    @Volatile private var alwaysOn = false // 常驻保活开关
+
     override fun onBind(intent: Intent?): IBinder? = null // 纯启动型服务，不支持绑定
 
     override fun onCreate() { // 服务创建回调
@@ -62,16 +73,24 @@ class KeepAliveService : Service() { // 前台保活服务类
             runCatching { ServiceWatchdog.checkOnce(this@KeepAliveService) } // 跑一次检查
                 .onFailure { Logger.w("开机即时看门狗检查失败", it) } // 失败记日志
         }
-        // 常驻模式：读取开关后把通知文案切换为"常驻保活"，并据此决定是否允许退场
+        // 常驻模式：持续订阅开关并同步通知文案（运行期切换立即生效，不再是一次性快照）
         scope.launch {
-            val alwaysOn = runCatching { App.get().settings.keepAliveAlways.first() }.getOrDefault(false)
-            if (alwaysOn) {
-                // 同 ID 重入前台：只刷新通知文案，不产生新通知
-                runCatching { startForegroundCompat(buildForegroundNotification(hold = true)) }
-                    .onFailure { Logger.d("常驻保活通知刷新失败", it) }
+            while (true) { // 订阅中断则重试（审查意见：DataStore 一次异常不能让常驻保活永久失效）
+                try {
+                    App.get().settings.keepAliveAlways.collect { on ->
+                        alwaysOn = on // 轮询每轮读取该字段
+                        runCatching { startForegroundCompat(buildForegroundNotification(hold = on)) }
+                            .onFailure { Logger.d("保活通知文案刷新失败", it) }
+                    }
+                } catch (ce: CancellationException) { // 服务销毁
+                    throw ce // 保留取消语义
+                } catch (t: Throwable) { // 上游异常：稍后重订阅，绝不让 alwaysOn 永远停在 false
+                    Logger.w("常驻保活开关订阅中断，5 秒后重试", t)
+                    delay(5_000L)
+                }
             }
-            startInstancePolling(alwaysOn) // 轮询入口
         }
+        startInstancePolling() // 轮询入口
         // §10.6 P2-2：可选悬浮窗通道——默认关闭，仅用户在设置页显式开启后才挂载
         // （TYPE_APPLICATION_OVERLAY；未授权悬浮窗时 attach 内部静默跳过，不骚扰不报错）
         scope.launch {
@@ -94,7 +113,7 @@ class KeepAliveService : Service() { // 前台保活服务类
      * 退场仅依据 instance（运行时真实连接状态），不依赖设置开关——
      * 设置开着但绑定失败的场景本服务必须继续保活。
      */
-    private fun startInstancePolling(alwaysOn: Boolean) { // 轮询逻辑
+    private fun startInstancePolling() { // 轮询逻辑
         scope.launch { // 轮询协程
             var confirmCount = 0 // 连续确认计数
             while (true) { // 无限轮询，靠退场条件或服务销毁终止
@@ -112,8 +131,8 @@ class KeepAliveService : Service() { // 前台保活服务类
                 if (KeepAlivePolicy.bothHealthy(a11yOk, listenerGranted, listenerConnected)) { // 双健康才允许退场
                     confirmCount++ // 计数累加
                     if (KeepAlivePolicy.shouldExit(confirmCount)) { // 连续确认达标
-                        if (alwaysOn) { // §5.59 P2：常驻模式不退场
-                            confirmCount = 0 // 重置计数，下轮再判（开关是快照，运行期不变）
+                        if (alwaysOn) { // §5.59 P2：常驻模式不退场（每轮读最新值，支持运行期切换）
+                            confirmCount = 0 // 重置计数，下轮再判
                             Logger.d("event=keepalive_hold reason=always_on") // 结构化保持事件
                         } else { // 默认模式：退场
                             Logger.i("event=keepalive_exit reason=both_healthy") // 结构化退场事件

@@ -21,10 +21,17 @@ object AdSignalDetector {
         UNKNOWN
     }
 
+    /**
+     * 倒计时模式（审查 P0-#8）。
+     *
+     * 原第三条是 `\d{1,3}`（文本"包含"1~3 位数字即命中），首页的价格、角标、日期、步数
+     * 几乎必然带数字 → ABSENT 路径被架空，统计整体向 NOT_SKIPPED 漂移。
+     * 改为"整段文本就是倒计时数字"才命中：保留纯数字角标形态，去掉"包含数字即命中"。
+     */
     private val COUNTDOWN_PATTERNS = listOf(
-        Regex("""\d+\s*[sS]"""),
-        Regex("""\d+\s*秒"""),
-        Regex("""\d{1,3}""")
+        Regex("""\d+\s*[sS]"""), // 5s / 3 S
+        Regex("""\d+\s*秒"""), // 3 秒
+        Regex("""^\d{1,3}$""") // 纯数字倒计时角标（如"5"）
     )
 
     private val AD_KEYWORDS = listOf("跳过", "关闭广告", "广告", "skip", "sponsored", "advertisement")

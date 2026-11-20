@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ import com.ltt.gkd.ui.theme.LTTGKDTheme
 import com.ltt.gkd.util.CrashGuard
 import com.ltt.gkd.util.globalAdapter
 import com.ltt.gkd.util.launchSafe
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -148,6 +150,12 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                     }
                 }
                 val lifecycleOwner = LocalLifecycleOwner.current // 取当前生命周期所有者
+                // 审查 P0-#21：轮询协程必须挂在组合作用域上（Activity 销毁即取消），
+                // 且同一时刻最多一个。原实现用 appScope + 闭包持有组合局部 State，
+                // 反复进出会叠加多个轮询，Activity 销毁后仍在写已废弃的状态。
+                val uiScope = rememberCoroutineScope() // 组合作用域
+                // 用 AtomicReference 而不是 mutableStateOf<Job?>：Job 变化不需要触发重组
+                val a11yPollJob = remember { java.util.concurrent.atomic.AtomicReference<Job?>(null) }
                 // 首装引导（方案 2026-11-19）：首次启动自动进入保活体检一次，打开即落盘标记；
                 // 之后从设置页「保活体检」随时进入，不再自动打扰
                 LaunchedEffect(Unit) {
@@ -170,7 +178,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                             if (justReturned) a11ySettingsLaunchedAt = 0L // 只对紧接着的一次返回生效
                             if (!serviceOn) {
                                 if (justReturned) servicePending = true // 不显示"未开启"，避免误判失败
-                                app.appScope.launch {
+                                a11yPollJob.getAndSet(uiScope.launch { // 取消上一轮并登记新任务，避免叠加
                                     repeat(40) { // 250ms × 40 = 10 秒
                                         delay(250L)
                                         if (isAccessibilityEnabled()) {
@@ -180,7 +188,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                         }
                                     }
                                     servicePending = false // 10 秒仍未开启：确实没开成功
-                                }
+                                })?.cancel() // 上一轮若还在跑则取消
                             } else {
                                 servicePending = false // 已开启，无需过渡态
                             }

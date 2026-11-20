@@ -88,8 +88,13 @@ class RuleMatcher {  // 规则匹配器类，在控件树中定位广告按钮
         val keywords = target.text.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         for (k in keywords) {
             val nodes = root.findAccessibilityNodeInfosByText(k) ?: continue  // 系统 API 快速定位 text 含关键词的节点
-            for (node in nodes) {  // 遍历候选节点
-                if (quick.size >= maxResults) return quick  // 已收集满，直接返回（剩余不处理，与旧版提前返回一致）
+            for ((index, node) in nodes.withIndex()) {  // 遍历候选节点（带下标，便于提前返回时清理剩余节点）
+                if (quick.size >= maxResults) {  // 已收集满
+                    // 审查 P0-#7：原实现直接 return，当前关键词列表里剩余的节点全部泄漏。
+                    // minSdk=26，API 26~29 上 recycle 是真实释放（API 33+ 才是空操作）。
+                    for (rest in index until nodes.size) NodeUtils.safeRecycle(nodes[rest])  // 回收剩余候选
+                    return quick  // 返回已收集结果
+                }
                 val text = node.text  // 取节点 text
                 val matched = text != null && textMatches(text, target, patterns)  // 经护栏精筛判定
                 if (matched) quick.add(node)  // 命中则收集（保留引用，调用方负责回收）

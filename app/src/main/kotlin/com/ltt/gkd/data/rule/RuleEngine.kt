@@ -1,6 +1,7 @@
 package com.ltt.gkd.data.rule
 
 import kotlinx.coroutines.flow.StateFlow
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 规则引擎：按包名/Activity/节流窗口筛选可执行规则，并维护"规则上次触发时间"。
@@ -16,7 +17,9 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class RuleEngine(private val rulesSource: StateFlow<List<Rule>>) {  // 规则引擎类，依赖规则列表 StateFlow
 
-    private val throttleMap = HashMap<String, Long>() // ruleId -> lastTriggeredAt  // 节流映射表：规则 ID 到上次触发时间戳
+    // 审查 P1：KDoc 承诺"可在任意线程调用"，但 HashMap 并发写会丢更新甚至成环。
+    // 当前只靠调用方外部锁侥幸安全，换 ConcurrentHashMap 与文档承诺对齐（clear 也安全）。
+    private val throttleMap = ConcurrentHashMap<String, Long>() // ruleId -> lastTriggeredAt  // 节流映射表：规则 ID 到上次触发时间戳
 
     /**
      * 筛选当前窗口应处理的规则（只读，无副作用）。

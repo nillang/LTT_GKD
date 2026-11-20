@@ -69,16 +69,43 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
         App.get().notificationModes.assemble(modeId, userRules)  // 组装（动作覆盖 + 优先级提升在此完成）
     }.onEach { rules ->  // 组装结果观测（§5.44）：消除"规则 0 条就绪"冷启动竞态盲区
         Logger.i("通知规则组装完成：生效 ${rules.size} 条")  // 记录生效规则数（仅数量，不含内容）
+        if (!rulesReady) {  // 首次真实发射（不是 stateIn 的初始 emptyList）
+            rulesReady = true  // 标记就绪
+            val drained = synchronized(pendingLock) {  // 取走暂存并清空
+                if (pendingNotifications.isEmpty()) emptyList()
+                else pendingNotifications.toList().also { pendingNotifications.clear() }
+            }
+            if (drained.isNotEmpty()) {  // 冷启动窗口内到达的通知
+                Logger.i("event=listener_replay count=${drained.size}")  // 观测回放规模
+                drained.forEach { p ->  // 按到达顺序回放
+                    runCatching { processNotification(p.incoming, p.key) }
+                        .onFailure { Logger.w("暂存通知回放异常", it) }  // 单条失败不影响后续
+                }
+            }
+        }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())  // 常驻收集为 StateFlow，默认空列表
 
     /** 应用名缓存：包名 → 显示名（PackageManager 查询昂贵，命中通知才查，WindowEventProcessor 同款策略）。 */
     private val appLabelCache = ConcurrentHashMap<String, String>()  // 应用名缓存表
-
     /** 渠道名缓存："包名|渠道ID" → 渠道显示名（getNotificationChannel 是 binder 调用，须缓存）。 */
     private val channelNameCache = ConcurrentHashMap<String, String>()  // 渠道名缓存表
 
     /** 未命中采样日志时间表（§5.44）："包名" → 上次采样毫秒，30s 按包名采样对齐 §5.40 C2。 */
     private val lastUnmatchedLogAt = ConcurrentHashMap<String, Long>()  // 未命中采样时间表
+
+    /**
+     * 规则是否已就绪（审查 P0-#13）。
+     *
+     * rulesFlow 以 emptyList 为初始值，DataStore 首次发射前到达的通知会走"无规则放行"
+     * 且不落库——开机瞬间的漏拦。改为：未就绪时把通知暂存，首次规则发射后按序回放。
+     */
+    @Volatile private var rulesReady = false  // 规则是否已完成首次加载
+    /** 待回放通知（仅在 [rulesReady] 为 false 时写入）。 */
+    private val pendingLock = Any()  // 保护 pending
+    private val pendingNotifications = ArrayDeque<PendingNotification>()  // 暂存队列（有界）
+
+    /** 暂存通知：只保留执行动作所需的最小字段（StatusBarNotification 不宜长期持有）。 */
+    private data class PendingNotification(val incoming: IncomingNotification, val key: String)
 
     override fun onCreate() {  // 服务创建回调
         super.onCreate()  // 调用父类
@@ -87,7 +114,9 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
     }
 
     override fun onDestroy() {  // 服务销毁回调
-        instance = null  // 清除运行实例
+        // 审查 P0-#9：只清"自己"的引用。系统重建监听时可能先连上新实例、再回调旧实例的
+        // onDestroy/onListenerDisconnected，无条件置空会抹掉新实例——看门狗长期误判掉绑。
+        if (instance === this) instance = null  // 只清自己的引用
         scope.cancel()  // 取消协程作用域（常驻收集随之停止）
         Logger.i("通知监听服务已销毁")  // 记录销毁
         super.onDestroy()  // 调用父类
@@ -103,7 +132,9 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
     override fun onListenerDisconnected() {  // 监听断开回调（用户撤销/系统解绑）
         super.onListenerDisconnected()  // 调用父类
         val reason = ListenerHealthCoordinator.classifyDisconnect(this)  // 断连原因码
-        instance = null  // 关键：清空实例，避免看门狗被陈旧引用骗过（历史缺陷）
+        // 审查 P0-#9：对齐无障碍侧 `if (instance === this)` 修法。新实例先连、旧实例后断时，
+        // 无条件置空会把新实例抹掉，看门狗随即误判"掉绑"并触发多余重绑。
+        if (instance === this) instance = null  // 只清自己的引用
         ListenerHealthCoordinator.onDisconnected(this, reason)  // 落盘断连 + 按退避调度重绑
         // 结构化事件补 enabled 字段：vivo FORCE STOP 与"用户撤销授权"在回调上无法区分，
         // 只有 enabled=true 且实例消失才说明是系统侧冻结（可据此判 FORCE_STOPPED_SUSPECT）
@@ -142,19 +173,43 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
                 text = sbn.notification?.extras  // 取通知 extras
                     ?.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() ?: ""  // 正文（可能空）
             )
-            val rules = rulesFlow.value  // 读规则内存快照
-            if (rules.isEmpty()) {  // 无规则不处理（省电；放行通知一律不落库，见类注释）
-                logUnmatchedSampled(incoming.packageName, incoming.channelId, "无规则放行")  // §5.44 采样：规则未就绪
-                return
+            if (!rulesReady) {  // 审查 P0-#13：规则尚未完成首次加载
+                val added = synchronized(pendingLock) {  // 有界暂存
+                    if (pendingNotifications.size < MAX_PENDING) {
+                        pendingNotifications.addLast(PendingNotification(incoming, sbn.key))
+                        true
+                    } else false
+                }
+                logUnmatchedSampled(
+                    incoming.packageName,
+                    incoming.channelId,
+                    if (added) "规则未就绪，暂存待回放" else "规则未就绪且暂存已满，放行"
+                )
+                return  // 等首次规则发射后统一处理
             }
-            val hit = engine.evaluate(rules, incoming)  // 引擎匹配（护栏先于一切规则）
-            if (hit == null) {  // 未命中任何规则
-                logUnmatchedSampled(incoming.packageName, incoming.channelId, "未命中放行")  // §5.44 采样：来了但没命中
-                recordPassed(incoming)  // §5.45 放行通知落库（PASSED），供历史列表"静默"按钮反推规则
-                return
-            }
-            executeAction(sbn, incoming, hit)  // 执行命中动作
+            processNotification(incoming, sbn.key)  // 正常处理
         }.onFailure { Logger.w("处理通知异常", it) }  // 异常仅记日志，不崩服务
+    }
+
+    /**
+     * 单条通知的匹配与动作执行（冷启动回放也走这里）。
+     *
+     * @param incoming 通知快照
+     * @param key 系统通知 key（取消时使用）
+     */
+    private fun processNotification(incoming: IncomingNotification, key: String) {  // 匹配并执行
+        val rules = rulesFlow.value  // 读规则内存快照
+        if (rules.isEmpty()) {  // 无规则不处理（省电；放行通知一律不落库，见类注释）
+            logUnmatchedSampled(incoming.packageName, incoming.channelId, "无规则放行")  // §5.44 采样：规则未就绪
+            return
+        }
+        val hit = engine.evaluate(rules, incoming)  // 引擎匹配（护栏先于一切规则）
+        if (hit == null) {  // 未命中任何规则
+            logUnmatchedSampled(incoming.packageName, incoming.channelId, "未命中放行")  // §5.44 采样：来了但没命中
+            recordPassed(incoming)  // §5.45 放行通知落库（PASSED），供历史列表"静默"按钮反推规则
+            return
+        }
+        executeAction(key, incoming, hit)  // 执行命中动作
     }
 
     /**
@@ -163,14 +218,14 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
      * SILENCE 与 DISMISS 都调用 cancelNotification（毫秒级静默），
      * 区别仅在落库的动作标注（N2 细化语义：DISMISS 或将改为"记录后从通知栏清除并归档"）。
      */
-    private fun executeAction(sbn: StatusBarNotification, incoming: IncomingNotification, rule: NotificationRule) {  // 执行动作方法
+    private fun executeAction(key: String, incoming: IncomingNotification, rule: NotificationRule) {  // 执行动作方法
         val actionStr = when (rule.action) {  // 按动作类型分支
             NotificationActionType.SILENCE -> {  // 静默取消
-                cancelNotification(sbn.key)  // 毫秒级取消（NotificationListenerService API，无返回值；成功与否由通知是否仍在栏验证）
+                cancelNotification(key)  // 毫秒级取消（NotificationListenerService API，无返回值；成功与否由通知是否仍在栏验证）
                 NotificationStore.ACTION_SILENCED  // 落库动作
             }
             NotificationActionType.DISMISS -> {  // 记录并清除
-                cancelNotification(sbn.key)  // 同样取消（语义差异见方法注释）
+                cancelNotification(key)  // 同样取消（语义差异见方法注释）
                 NotificationStore.ACTION_DISMISSED  // 落库动作
             }
             NotificationActionType.LOG_ONLY -> NotificationStore.ACTION_LOGGED  // 仅记录不动通知
@@ -258,6 +313,9 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
     }
 
     companion object {  // 静态成员：运行实例与权限状态检测（UI/看门狗共用）
+        /** 暂存上限：冷启动窗口只有几十毫秒，20 条足够覆盖且不会造成明显内存占用。 */
+        private const val MAX_PENDING = 20
+
         /** 当前运行的服务实例（@Volatile 保证跨线程可见，对齐 SkipAccessibilityService.instance 模式）。 */
         @Volatile var instance: FoxNotificationListener? = null  // 运行实例，null = 未连接
 

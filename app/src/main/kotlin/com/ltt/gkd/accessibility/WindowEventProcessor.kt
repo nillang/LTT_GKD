@@ -256,6 +256,9 @@ class WindowEventProcessor(
                 }
             }
             is OcrAttempt.Throttled -> classifyLaunch(pkg, adSignal, "OCR被节流且控件树未匹配") // 没有真实 OCR 尝试，但仍可按控件树信号归类
+            // 截图能力缺失时 OCR 没跑，但控件树信号本身是可信证据（P0-#8 修正后不再"见数字即广告"），
+            // 因此照常按 adSignal 归类；否则仅有 OCR 规则的开屏记录会永远停在"待定"。
+            is OcrAttempt.Unavailable -> classifyLaunch(pkg, adSignal, "OCR不可用（未声明截图能力）")
         }
     }
 
@@ -638,13 +641,26 @@ class WindowEventProcessor(
      */
     private fun scheduleRescan(pkg: String, cls: String?) { // 排程延迟复扫
         if (!rescanPending.compareAndSet(false, true)) return // 已有待执行复扫，去重
+        val generation = launchGeneration // 排程时的前台代数：复扫只对"同一次前台"有效
         scope.launch { // 服务作用域协程，服务销毁时自动取消
             try { // 保证标记一定被释放
                 delay(RESCAN_DELAY_MS) // 等待广告加载/渲染（实测广告常延迟 3-4 秒出现）
+                // 审查 P0-#1：旧实现不校验包名就直接 handle，用户切走后会把旧包当"新切换"，
+                // 重置开屏窗口、作废新前台在途 OCR、写入幻影打开记录。代数 + 包名双重校验。
+                if (generation != launchGeneration || pkg != lastPkg) { // 前台已切换
+                    Logger.sampled(
+                        "rescan:$pkg",
+                        SILENT_LOG_INTERVAL_MS,
+                        "复扫取消：前台已切换（排程 $pkg → 当前 $lastPkg）"
+                    )
+                    return@launch // 不处理旧包
+                }
                 Logger.sampled("rescan:$pkg", SILENT_LOG_INTERVAL_MS, "开屏复扫 $pkg") // 采样记录复扫链
                 handle(pkg, cls) // 复用完整处理链路（自我短路/系统UI排除/白名单/一致性校验等全部护栏）
             } catch (ce: CancellationException) { // 协程取消（服务销毁）
                 throw ce // 正常取消向上重抛，不吞取消语义
+            } catch (t: Throwable) { // 审查 P0-#2：handle 抛出的任何异常都不能变成未捕获协程异常
+                Logger.w("开屏复扫异常（已兜底，不影响后续事件）", t) // 兜底记录
             } finally {
                 rescanPending.set(false) // 释放防重入标记，允许下一次排程
             }

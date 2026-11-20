@@ -83,7 +83,7 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         instance = this // 保存全局单例引用
         // 初始化全局组件容器（顺序无严格依赖，但 Logger 需读 settings.logEnabled）
         container = AppContainer(this) // 一次性构造所有存储/仓库
-        Logger.init(this) // 初始化日志工具
+        Logger.init(this, settings.logEnabled) // 初始化日志工具（开关由调用方注入，Logger 不反向依赖 App）
         // D-M3：启动即记录构建身份，任何一份设备日志都能对回具体源码状态
         Logger.i(
             "build identity versionCode=${BuildConfig.VERSION_CODE} versionName=${BuildConfig.VERSION_NAME} " +
@@ -167,9 +167,16 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
                 if (!OfficialSource.isReady) return@launch // 官方地址未配置（占位），跳过
                 if (settings.officialSourceSeeded.first()) return@launch // 已播种过，跳过
                 val source = subscriptions.add(OfficialSource.NAME, OfficialSource.ADDRESS) // 添加官方源（同 URL 自动去重）
-                settings.setOfficialSourceSeeded(true) // 先标记已播种，避免重复
                 Logger.i("已播种官方规则源：${OfficialSource.NAME}") // 记录日志
-                SubscriptionSyncer().syncAndPersist(source, subscriptions, repo) // 立即同步一次官方规则
+                // 审查 P0-#20：先同步、成功后再落"已播种"标记。原实现先置标记再同步，
+                // 一次网络失败就会让官方源永久空转（之后每次启动都判定"已播种"直接跳过）。
+                // 注意 syncAndPersist 内部吞异常并返回 success=false，不能只靠"没抛异常"判定。
+                val result = SubscriptionSyncer().syncAndPersist(source, subscriptions, repo) // 立即同步一次官方规则
+                if (!result.success) { // 同步失败
+                    Logger.w("官方规则源首次同步失败（不落播种标记，下次启动重试）：${result.error}")
+                    return@launch // 保留"未播种"状态，下次启动重试
+                }
+                settings.setOfficialSourceSeeded(true) // 同步成功后标记已播种
             }.onFailure { Logger.w("播种官方规则源失败", it) } // 失败记日志
         }
     }

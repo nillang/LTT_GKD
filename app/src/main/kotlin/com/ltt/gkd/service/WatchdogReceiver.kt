@@ -8,12 +8,14 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
-import com.ltt.gkd.notification.health.ListenerFixer
+import com.ltt.gkd.App
+import com.ltt.gkd.notification.health.ListenerHealthCoordinator
 import com.ltt.gkd.notification.service.FoxNotificationListener
 import com.ltt.gkd.util.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -34,19 +36,35 @@ class WatchdogReceiver : BroadcastReceiver() {
         val pending = goAsync() // 延长广播生命周期，避免协程执行中被回收
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                // 通知管理总开关（审查 P0-#11）：功能关闭后不得再唤醒重绑监听，否则每 15 分钟永续耗电。
+                // 读取失败按开启处理：宁可多检查一次，不可漏掉恢复机会（与 Coordinator 口径一致）。
+                val featureOn = runCatching { App.get().settings.notificationEnabled.first() }
+                    .getOrDefault(true)
+                val a11yEnabled = isA11yEnabled(context)
+                if (!featureOn) { // 功能已关闭：顺手做一次幂等收尾（撤销常驻告警 + 取消监听闹钟）
+                    runCatching { ListenerHealthCoordinator.onFeatureDisabled(context) }
+                        .onFailure { Logger.d("看门狗闹钟监听收尾失败", it) }
+                }
+                // 无障碍自愈是核心功能，闹钟链必须常续——不能因为"当前不在启用列表"就停摆
+                // （那正是 vivo 移除后的状态，停下来等于放弃自救）。通知侧是否干活由 featureOn 单独控制。
                 WatchdogAlarm.schedule(context) // 先续期，异常也不断链
+                if (!a11yEnabled && !featureOn) {
+                    Logger.d("event=watchdog_alarm idle reason=all_disabled") // 两项都不需要处理：仅保留心跳
+                }
                 val uptimeMs = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
                 if (uptimeMs >= BIND_GRACE_MS) { // 进程已稳定，实例为空才是真掉绑
-                    if (isA11yEnabled(context) && SkipAccessibilityService.instance == null) {
+                    if (a11yEnabled && SkipAccessibilityService.instance == null) {
                         Logger.w("event=watchdog_alarm a11y=unbound action=fix")
-                        A11yFixer.fixA11yService(context) // 特权通道强制重绑
+                        // 收敛到看门狗单一入口（审查 P0-#11）：带 8 秒节流 + 敏感场景门控 + 真实重绑确认
+                        ServiceWatchdog.tryAutoFix(context, System.currentTimeMillis())
                     }
                     val listenerGranted = NotificationManagerCompat
                         .getEnabledListenerPackages(context)
                         .contains(context.packageName)
-                    if (listenerGranted && FoxNotificationListener.instance == null) {
-                        Logger.w("event=watchdog_alarm listener=unbound action=fix")
-                        ListenerFixer.fix(context, "watchdog_alarm") // 授权列表强制重绑
+                    if (featureOn && listenerGranted && FoxNotificationListener.instance == null) {
+                        Logger.w("event=watchdog_alarm listener=unbound action=check")
+                        // 收敛到状态机（审查 P0-#11）：不再直接调 ListenerFixer 绕过总开关与退避
+                        ListenerHealthCoordinator.check(context, "watchdog_alarm")
                     }
                 } else {
                     Logger.d("event=watchdog_alarm skip reason=process_just_started uptime=${uptimeMs}ms")

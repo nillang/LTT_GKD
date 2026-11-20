@@ -44,15 +44,26 @@ object A11yFixer { // 自恢复工具对象
      */
     private val PATH_A_BACKOFF_MS = longArrayOf(0L, 10_000L, 20_000L, 45_000L, 90_000L, 180_000L)
 
-    /** 距上次路径 A 不足此值又需要修复 → 判定为"刚修好又被系统关闭"，升级退避。 */
-    private const val RAPID_FLIP_WINDOW_MS = 15_000L
+    /**
+     * 距上次路径 A 不足此值又需要修复 → 判定为"刚修好又被系统关闭"，升级退避。
+     *
+     * 2026-11-20 修正：原值 15 秒小于真机循环周期（诊断包实测 20~30 秒），
+     * 导致两天 84 次断开里"退避中"一次都没命中——循环识别器整体失效。
+     * 提到 60 秒后，20~30 秒的循环会逐级升档（10s→20s→45s→90s→180s）。
+     */
+    private const val RAPID_FLIP_WINDOW_MS = 60_000L
 
     /** 距上次路径 A 超过此值才再次需要修复 → 说明上次修复稳定生效过，退避清零。 */
-    private const val STABLE_RESET_MS = 60_000L
+    private const val STABLE_RESET_MS = 300_000L
 
     /** 路径 A 冷却时间的持久化（进程被杀后仍需生效）。 */
     private const val FIX_PREFS = "a11y_fixer_state" // 文件名
-    private const val KEY_LAST_PATH_A_AT = "last_path_a_at" // 上次路径 A 时间键
+    /**
+     * 上次修复尝试时间键。
+     *
+     * 字符串沿用旧值 "last_path_a_at"，避免升级后丢失退避档位；语义已扩展为"任一路径"。
+     */
+    private const val KEY_LAST_FIX_AT = "last_path_a_at" // 上次修复时间键
     private const val KEY_PATH_A_RAPID = "path_a_rapid" // 连续快速翻转次数（退避档位）
 
     /** 方案 A：敏感场景内连续跳过写入的次数（安全阀计数，持久化）。 */
@@ -100,6 +111,69 @@ object A11yFixer { // 自恢复工具对象
     private val bindMutex = Mutex() // 进程内串行化
 
     /**
+     * 命令通道互斥（审查 P0-#12）。
+     *
+     * 壳服务实现是"exec 后 200ms 自杀"，而调用侧是"bind → exec → unbind"三段。
+     * 两条命令并发时，第二条可能绑到正在自杀的同一进程（半路被 kill），
+     * 或拿到一个已被另一条 unbind 掉的缓存实例。命令本身低频，直接串行化整段最稳。
+     */
+    private val shellExecMutex = Mutex() // 命令通道串行化
+
+    /**
+     * 修复互斥：onUnbind 立即修复、看门狗、保活轮询、一键恢复可能同时进入。
+     *
+     * 不加锁时两条调用各自 read-modify-write 启用列表，路径 B 的"移除→加回"
+     * 还会与另一条交错，最终可能停在"已移除但没人加回"的状态（审查 P0-#14）。
+     */
+    private val fixMutex = Mutex() // 修复动作串行化
+
+    /**
+     * 是否正在执行"移除→延时→加回"（路径 B）。
+     *
+     * 路径 B 的第一次写入会立刻触发系统 onUnbind（诊断包实证：写入后 9ms 就记到"已断开"）。
+     * onUnbind 的立即修复必须跳过这种自己制造的断开，否则会与 500ms 后的加回互相踩踏。
+     */
+    @Volatile private var rebindInProgress = false // 自家重绑进行中标记
+
+    /** 是否正在执行移除→加回（供 onUnbind 判断本次断开是否由自己造成）。 */
+    fun isRebindInProgress(): Boolean = rebindInProgress
+
+    /**
+     * 自适应退避闸门：允许修复时占位并返回当前档位，处于退避窗口内返回 -1。
+     *
+     * 两条路径共用（审查意见：路径 B 原先完全没有退避，S0 上线后会每 8 秒做一次
+     * "移除→加回"双写，是自己制造的抖动）。档位语义：首次 0（立即修）；
+     * "60 秒内又需要修"逐级升到 5（3 分钟）；距上次超过 5 分钟视为稳定生效，档位清零。
+     *
+     * @param path "A"/"B"，仅用于日志
+     * @return >=0 为本次使用的档位；-1 表示仍在退避窗口内
+     */
+    private fun consumeFixSlot(
+        prefs: android.content.SharedPreferences,
+        now: Long,
+        path: String
+    ): Int {
+        val last = prefs.getLong(KEY_LAST_FIX_AT, 0L) // 上次修复时间（任一路径）
+        val gap = if (last > 0L) now - last else Long.MAX_VALUE // 距上次尝试
+        var rapid = prefs.getInt(KEY_PATH_A_RAPID, 0) // 当前档位
+        if (gap >= STABLE_RESET_MS) { // 上次修复稳定生效过 → 清零
+            rapid = 0
+        } else if (gap < RAPID_FLIP_WINDOW_MS) { // 刚修好又被关 → 升档
+            rapid = (rapid + 1).coerceAtMost(PATH_A_BACKOFF_MS.lastIndex)
+        }
+        val backoff = PATH_A_BACKOFF_MS[rapid] // 本档位等待时长
+        if (gap < backoff) { // 未到下次允许时间
+            Logger.d("fixA11y 退避中（路径$path ${gap / 1000}s/${backoff / 1000}s 档位=$rapid），跳过写设置")
+            return -1 // 拒绝
+        }
+        prefs.edit()
+            .putLong(KEY_LAST_FIX_AT, now) // 记录本次尝试
+            .putInt(KEY_PATH_A_RAPID, rapid) // 持久化档位
+            .apply()
+        return rapid // 放行
+    }
+
+    /**
      * 通过 Shizuku 以 shell 身份执行一条命令（§5.64）。
      *
      * 供"明文命令即可修复"的场景复用（如通知监听 `cmd notification allow_listener`），
@@ -111,9 +185,9 @@ object A11yFixer { // 自恢复工具对象
      *
      * @return 退出码；-1 表示 Shizuku 不可用或执行失败
      */
-    suspend fun runShellCommand(context: Context, command: String): Int {
-        if (!isShizukuAvailable()) return -1 // 未安装/未运行/未授权
-        val shell = ensureShellService(context) ?: return -1 // 绑定壳服务
+    suspend fun runShellCommand(context: Context, command: String): Int = shellExecMutex.withLock { // 整段 bind→exec→unbind 串行
+        if (!isShizukuAvailable()) return@withLock -1 // 未安装/未运行/未授权
+        val shell = ensureShellService(context) ?: return@withLock -1 // 绑定壳服务
         val code = try {
             runCatching { shell.exec(command) } // shell 身份执行
                 .onFailure { Logger.w("Shizuku 命令执行失败：$command", it) }
@@ -122,7 +196,7 @@ object A11yFixer { // 自恢复工具对象
             releaseShellService() // 用完即断，不留常驻特权进程
         }
         Logger.i("event=shizuku_exec code=$code cmd=$command") // 命令结果留痕，便于排查自愈失败
-        return code
+        code // 返回退出码
     }
 
     /** 解绑并停止 Shizuku 特权进程（失败仅记录，不影响命令结果）。 */
@@ -218,7 +292,16 @@ object A11yFixer { // 自恢复工具对象
      *
      * @return true 表示写指令已执行（绑定恢复为异步，需等待数秒后复查）
      */
-    suspend fun fixA11yService(context: Context): Boolean { // 恢复入口（挂起）
+    suspend fun fixA11yService(context: Context): Boolean = fixMutex.withLock { // 串行化：并发修复会交错写同一份启用列表
+        if (SkipAccessibilityService.instance != null) { // 已有实例（另一条通道刚修好）
+            Logger.d("fixA11y 跳过：服务实例已连接") // 记录幂等短路
+            return@withLock true // 无需重复写设置
+        }
+        fixA11yServiceLocked(context) // 实际修复
+    }
+
+    /** [fixA11yService] 的实际实现；调用方必须已持有 [fixMutex]。 */
+    private suspend fun fixA11yServiceLocked(context: Context): Boolean { // 恢复入口（挂起）
         if (!hasSecureSettingsPermission(context)) { // 未授权直写权限
             // §10.6 P2-3：Shizuku 备用通道——一次性 pm grant 后转直写（grant 成功即永久有效）
             val granted = grantSelf(context) // 尝试授权
@@ -234,8 +317,15 @@ object A11yFixer { // 自恢复工具对象
             val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES // 安全表无障碍服务键
             val enabled = SecureSettingsList.read(context, key) // 当前启用列表
             if (target in enabled) { // 路径 B：已含但绑定故障
+                val prefs = context.getSharedPreferences(FIX_PREFS, Context.MODE_PRIVATE) // 退避状态
+                if (consumeFixSlot(prefs, System.currentTimeMillis(), "B") < 0) return false // 退避窗口内不写
                 Logger.i("fixA11y 路径B：列表已含本服务，执行移除→延时→加回强制重绑") // 记录路径
-                SecureSettingsList.removeThenAdd(context, key, target, REBIND_DELAY_MS) // 强制重绑
+                rebindInProgress = true // 第一次写入会触发 onUnbind，标记为自家动作
+                try { // 保证标记一定复位
+                    SecureSettingsList.removeThenAdd(context, key, target, REBIND_DELAY_MS) // 强制重绑
+                } finally {
+                    rebindInProgress = false // 复位
+                }
             } else { // 路径 A：列表不含（被移除）
                 val prefs = context.getSharedPreferences(FIX_PREFS, Context.MODE_PRIVATE) // 退避与门控状态持久化
                 // 方案 A（2026-11-19）：敏感场景内跳过写入。
@@ -257,29 +347,9 @@ object A11yFixer { // 自恢复工具对象
                     Logger.i("event=fixa11y_gate bypass reason=safety_valve pkg=$scene") // 安全阀放行
                 }
                 prefs.edit().putInt(KEY_PROTECTED_SKIPS, 0).apply() // 非敏感场景 / 安全阀放行 → 计数清零
-                // 自适应退避（2026-11-19）：vivo 在银行/支付/密码/扫码/设置等敏感界面会主动关闭
-                // 无障碍并清空列表。此时立即重写会被系统再次撤销，但固定 5 分钟冷却又过长
-                // （真机实证 17:25:03 修好 → 17:25:04 又被关 → 6 分 25 秒才恢复）。
-                // 策略：首次立即修；只有"15 秒内又需要修"才逐级退避到最长 3 分钟；
-                // 距上次超过 1 分钟才再次需要修 = 上次稳定生效过，退避清零。
-                val now = System.currentTimeMillis() // 当前时间
-                val last = prefs.getLong(KEY_LAST_PATH_A_AT, 0L) // 上次路径 A 时间
-                val gap = if (last > 0L) now - last else Long.MAX_VALUE // 距上次尝试
-                var rapid = prefs.getInt(KEY_PATH_A_RAPID, 0) // 当前退避档位
-                if (gap >= STABLE_RESET_MS) { // 上次修复稳定生效过 → 退避清零
-                    rapid = 0
-                } else if (gap < RAPID_FLIP_WINDOW_MS) { // 刚修好又被关 → 升级档位
-                    rapid = (rapid + 1).coerceAtMost(PATH_A_BACKOFF_MS.lastIndex)
-                }
-                val backoff = PATH_A_BACKOFF_MS[rapid] // 本档位的等待时长
-                if (gap < backoff) { // 未到下次允许时间
-                    Logger.d("fixA11y 路径A 退避中（${gap / 1000}s/${backoff / 1000}s 档位=$rapid），跳过写设置")
-                    return false // 不写设置
-                }
-                prefs.edit()
-                    .putLong(KEY_LAST_PATH_A_AT, now) // 记录本次尝试
-                    .putInt(KEY_PATH_A_RAPID, rapid) // 持久化档位
-                    .apply()
+                // 自适应退避（2026-11-19；2026-11-20 抽出 consumeFixSlot 供两条路径共用）
+                val rapid = consumeFixSlot(prefs, System.currentTimeMillis(), "A") // 退避闸门 + 占位
+                if (rapid < 0) return false // 退避窗口内不写设置
                 Logger.i(
                     "fixA11y 路径A：列表不含本服务，直接追加并打开总开关" +
                         if (rapid > 0) "（连续快速关闭，档位 $rapid）" else ""

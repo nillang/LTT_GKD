@@ -18,6 +18,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -352,7 +355,22 @@ open class RuleRepository(private val context: Context) {  // 规则仓库类，
             rules = listOf(rule)
         )
         localDir.mkdirs() // 双保险：写入前确保目录存在（Robolectric 下构造函数时 mkdirs 可能未生效）
-        File(localDir, fileName).writeText(ruleSetAdapter.toJson(rs))
+        // 审查 P0-#17：改 tmp + 同目录 rename。原实现原地 writeText 截断写，
+        // 进程在写到一半被杀就留下半个 JSON，而容错解析会整份丢弃 → 规则静默丢失。
+        // 这里与订阅链路（SubscriptionSyncer）保持同一套原子替换策略。
+        val target = File(localDir, fileName) // 最终文件
+        val tmp = File(localDir, "$fileName.tmp") // 临时文件
+        tmp.writeText(ruleSetAdapter.toJson(rs)) // 先写临时文件
+        try {
+            Files.move(
+                tmp.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            ) // 同目录 rename，原子替换旧文件
+        } catch (e: IOException) {
+            tmp.delete() // 失败清理临时文件
+            throw e // 旧文件未被破坏，保留上一次可用版本
+        }
         versionNonce++ // 文件内容可能同长度同秒写入，显式换版本保证 reload 不被短路
         Logger.i("本地规则已保存 -> $fileName")
         true

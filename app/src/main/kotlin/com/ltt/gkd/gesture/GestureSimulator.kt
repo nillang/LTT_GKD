@@ -9,6 +9,7 @@ import com.ltt.gkd.util.Logger
 import com.ltt.gkd.util.NodeUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
@@ -21,6 +22,17 @@ import kotlin.coroutines.resume
  * @param service 无障碍服务，提供 dispatchGesture 能力
  */
 class GestureSimulator(private val service: AccessibilityService) { // 构造：保存服务实例
+
+    companion object {
+        /**
+         * 手势结果回调超时（毫秒）。
+         *
+         * 审查 P0-#4：OEM 丢失 GestureResultCallback 时协程永挂 → WindowEventProcessor 的
+         * attemptInFlight 永不释放 → 整个跳过功能永久停摆且无日志。手势本身最长几十毫秒，
+         * 1.5 秒足够宽裕；超时按失败返回，让上层释放闸门并继续处理后续事件。
+         */
+        private const val GESTURE_TIMEOUT_MS = 1_500L // 手势回调超时
+    }
 
     /**
      * 点击节点中心坐标，使用 dispatchGesture。
@@ -144,27 +156,35 @@ class GestureSimulator(private val service: AccessibilityService) { // 构造：
      * @param gesture 已构造好的手势描述
      * @return true 表示手势已完成；false 表示被取消或被拒绝
      */
-    private suspend fun dispatchAndWait(gesture: GestureDescription): Boolean = // 内部：分发手势并等待
-        suspendCancellableCoroutine { cont -> // 把回调转挂起
-            val dispatched = service.dispatchGesture( // 调用 dispatchGesture
-                gesture, // 手势描述
-                object : AccessibilityService.GestureResultCallback() { // 结果回调
-                    override fun onCompleted(g: GestureDescription?) { // 完成
-                        Logger.d("gesture completed") // 记录完成
-                        if (cont.isActive) cont.resume(true) // 协程仍活跃则恢复返回 true
-                    }
+    private suspend fun dispatchAndWait(gesture: GestureDescription): Boolean { // 内部：分发手势并等待
+        val result = withTimeoutOrNull(GESTURE_TIMEOUT_MS) { // 超时兜底：回调丢失也不能让协程永挂
+            suspendCancellableCoroutine { cont -> // 把回调转挂起
+                val dispatched = service.dispatchGesture( // 调用 dispatchGesture
+                    gesture, // 手势描述
+                    object : AccessibilityService.GestureResultCallback() { // 结果回调
+                        override fun onCompleted(g: GestureDescription?) { // 完成
+                            Logger.d("gesture completed") // 记录完成
+                            if (cont.isActive) cont.resume(true) // 协程仍活跃则恢复返回 true
+                        }
 
-                    override fun onCancelled(g: GestureDescription?) { // 取消
-                        Logger.w("gesture cancelled") // 记录取消
-                        if (cont.isActive) cont.resume(false) // 协程仍活跃则恢复返回 false
-                    }
-                },
-                null // handler，null 表示在主线程回调
-            )
-            if (!dispatched && cont.isActive) { // 系统拒绝分发且协程仍活跃
-                // 分发被系统拒绝（如服务未连接），直接返回 false
-                Logger.w("dispatchGesture 被拒绝") // 打 warn 日志
-                cont.resume(false) // 恢复返回 false
+                        override fun onCancelled(g: GestureDescription?) { // 取消
+                            Logger.w("gesture cancelled") // 记录取消
+                            if (cont.isActive) cont.resume(false) // 协程仍活跃则恢复返回 false
+                        }
+                    },
+                    null // handler，null 表示在主线程回调
+                )
+                if (!dispatched && cont.isActive) { // 系统拒绝分发且协程仍活跃
+                    // 分发被系统拒绝（如服务未连接），直接返回 false
+                    Logger.w("dispatchGesture 被拒绝") // 打 warn 日志
+                    cont.resume(false) // 恢复返回 false
+                }
             }
         }
+        if (result == null) { // 超时：回调始终没来
+            Logger.w("手势结果回调超时（${GESTURE_TIMEOUT_MS}ms），按失败处理并释放并发闸门") // 关键可观测点
+            return false // 让上层 finally 释放 attemptInFlight
+        }
+        return result // 正常结果
+    }
 }

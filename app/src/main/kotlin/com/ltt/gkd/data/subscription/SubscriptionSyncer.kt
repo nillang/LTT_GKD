@@ -185,7 +185,7 @@ class SubscriptionSyncer(  // 订阅同步器类
                 Logger.w("订阅 URL HTTP ${resp.code}: ${PrivacyRedaction.urlSummary(source.url)}")  // 只记域名+哈希前缀
                 return@use emptyList()  // 返回空
             }
-            val body = resp.body?.string()  // 读取响应体
+            val body = HttpClientHolder.readBounded(resp.body)  // 有上限读取（审查 P0-#16：无界读入可被打 OOM）
             if (body.isNullOrBlank()) return@use emptyList()  // 空体返回空
             val rs = runCatching { globalAdapter<RuleSet>().fromJson(body) }  // 解析为 RuleSet
                 .getOrElse { Logger.w("订阅 URL 解析失败: ${PrivacyRedaction.urlSummary(source.url)}", it); null }  // 失败记日志返回 null

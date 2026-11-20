@@ -67,10 +67,10 @@ class GistClient(  // Gist 客户端类
         runCatching {  // 捕获网络/解析异常
             client.newCall(finalReq).execute().use { resp ->  // 执行请求并自动关闭响应
                 if (!resp.isSuccessful) {  // HTTP 非 2xx 失败
-                    Logger.w("Gist 上传失败 HTTP ${resp.code}: ${PrivacyRedaction.summary(resp.body?.string())}")  // 响应体只落摘要
+                    Logger.w("Gist 上传失败 HTTP ${resp.code}: ${PrivacyRedaction.summary(com.ltt.gkd.util.HttpClientHolder.readBounded(resp.body))}")  // 响应体有上限且只落摘要
                     return@runCatching gistId to false  // 返回原 gistId 与失败
                 }
-                val raw = resp.body?.string() ?: return@runCatching gistId to false  // 读取响应体，空则返回失败
+                val raw = com.ltt.gkd.util.HttpClientHolder.readBounded(resp.body) ?: return@runCatching gistId to false  // 有上限读取，空则返回失败
                 val json = JSONObject(raw)  // 解析响应 JSON
                 val newId = json.optString("id", gistId)  // 取 Gist ID，缺失则用原值
                 Logger.i("Gist 上传成功: $newId / $fileName")  // 输出信息日志
@@ -101,7 +101,7 @@ class GistClient(  // Gist 客户端类
                     Logger.w("Gist 拉取失败 HTTP ${resp.code}")  // 输出警告日志
                     return@runCatching emptyList()  // 返回空列表
                 }
-                val raw = resp.body?.string() ?: return@runCatching emptyList()  // 读取响应体，空则返回空
+                val raw = com.ltt.gkd.util.HttpClientHolder.readBounded(resp.body) ?: return@runCatching emptyList()  // 有上限读取，超限/空则返回空
                 val json = JSONObject(raw)  // 解析响应 JSON
                 val files = json.optJSONObject("files") ?: return@runCatching emptyList()  // 取 files 对象，缺失返回空
                 val out = ArrayList<Pair<String, RuleSet>>()  // 输出列表
@@ -147,7 +147,7 @@ class GistClient(  // Gist 客户端类
                 .build()  // 构建请求
             client.newCall(req).execute().use { resp ->  // 执行请求并自动关闭响应
                 if (!resp.isSuccessful) return@runCatching false to null  // HTTP 失败返回不存在
-                val raw = resp.body?.string() ?: return@runCatching false to null  // 读取响应体，空则返回不存在
+                val raw = com.ltt.gkd.util.HttpClientHolder.readBounded(resp.body) ?: return@runCatching false to null  // 有上限读取，空则返回不存在
                 val json = JSONObject(raw)  // 解析响应 JSON
                 val files = json.optJSONObject("files") ?: return@runCatching false to null  // 取 files 对象，缺失返回不存在
                 val keys = files.keys()  // 取 files 的所有 key 迭代器
@@ -185,7 +185,7 @@ class GistClient(  // Gist 客户端类
                 .build()  // 构建请求
             client.newCall(req).execute().use { resp ->  // 执行请求并自动关闭响应
                 if (!resp.isSuccessful) return@runCatching 0  // HTTP 失败返回 0
-                val json = JSONObject(resp.body?.string() ?: "{}")  // 读取响应并解析 JSON，空时用 "{}"
+                val json = JSONObject(com.ltt.gkd.util.HttpClientHolder.readBounded(resp.body) ?: "{}")  // 有上限读取并解析，空时用 "{}"
                 json.optInt("comments", 0)  // 取 comments 字段，缺失返回 0
             }
         }.getOrElse { e ->  // 异常分支
