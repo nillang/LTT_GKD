@@ -43,6 +43,9 @@ class SettingsViewModel(
     /** 常驻保活开关（§5.59 P2，默认关）。 */
     val keepAliveAlways: Flow<Boolean> = settings.keepAliveAlways
 
+    /** S4 无无障碍兜底开关（UiAutomation + Shizuku，默认关）。 */
+    val automationFallbackEnabled: Flow<Boolean> = settings.automationFallbackEnabled
+
     /** 设备 ID。 */
     val deviceId: Flow<String> = settings.deviceId
 
@@ -109,6 +112,20 @@ class SettingsViewModel(
             } else { // §5.63：关闭常驻后立即退场，恢复"仅掉绑空窗期临时驻留"
                 runCatching { ctx.stopService(svc) }
                     .onFailure { com.ltt.gkd.util.Logger.d("常驻保活关闭后停止服务失败", it) }
+            }
+        }
+    }
+
+    /** S4：切换无无障碍兜底通道开关（由 [com.ltt.gkd.automation.AutomationCoordinator] 响应式接管）。 */
+    fun setAutomationFallbackEnabled(enabled: Boolean) {
+        scope.launch {
+            settings.setAutomationFallback(enabled)
+            // 开启时若 Shizuku 已运行但未授权，借用户点击时机拉起授权框（不允许静默弹窗）
+            if (enabled && !com.ltt.gkd.service.ShizukuController.hasPermission()) {
+                val requested = com.ltt.gkd.service.ShizukuController.requestPermission()
+                if (!requested) {
+                    com.ltt.gkd.util.Logger.d("S4 开启但 Shizuku 不可用（未安装/未运行），通道保持待命")
+                }
             }
         }
     }

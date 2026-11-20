@@ -143,28 +143,13 @@ class WindowEventProcessor(
          */
         private const val CANDIDATE_VERIFY_MAX = 1  // 验证路径的匹配收集上限
 
-        /** 系统 UI/核心包名前缀：这些界面永不参与"跳广告"，硬排除防误点（不依赖可变白名单）。 */
-        private val SYSTEM_UI_PREFIXES = setOf(  // 系统界面包名前缀集合
-            "com.android.systemui",  // 系统UI（状态栏/任务栏/最近任务/通知）
-            "com.android.launcher",  // 桌面启动器
-            "com.android.settings",  // 系统设置
-            "com.android.incallui",  // 通话界面
-            "com.coloros",  // ColorOS 系统组件（截屏/智能侧边栏/时钟等）
-            "com.oplus",  // OPPO 系统组件（相机/账号/天气等）
-            "com.heytap",  // heytap/ColorOS 系统组件
-            // §5.62：vivo OriginOS 系统骨架（白名单不再整体收纳系统应用，这里做兜底硬排除）
-            "com.bbk.launcher",  // vivo 桌面
-            "com.bbk.launcher2",  // vivo 桌面（实际包名带 2，前缀匹配覆盖不到，单独列出）
-            "com.vivo.recents",  // vivo 最近任务
-            "com.vivo.systemuiplugin",  // vivo 系统 UI 插件（状态栏/控制中心）
-            "com.vivo.permissionmanager",  // vivo 权限管理弹窗
-            "com.vivo.setupwizard",  // vivo 开机向导（含"跳过"按钮）
-            "com.vivo.upslide",  // vivo 上滑服务（5 天 7134 行事件噪音，无跳过价值）
-        )
-
-        /** 判断包名是否属于系统 UI 界面（O(1) 前缀匹配，无 IO）。 */
+        /**
+         * 判断包名是否属于系统 UI 界面（O(1) 前缀匹配，无 IO）。
+         *
+         * 判定清单已抽出到 [SkipOrchestrator.isSystemUi]，供 S4 UiAutomation 通道共用。
+         */
         private fun isSystemUi(pkg: String): Boolean =  // 系统界面判断
-            SYSTEM_UI_PREFIXES.any { pkg == it || pkg.startsWith("$it.") }  // 精确匹配或子包前缀
+            SkipOrchestrator.isSystemUi(pkg)  // 委托共享判定
     }
 
     /**

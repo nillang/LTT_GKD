@@ -54,6 +54,13 @@ class SettingsStore(private val context: Context) {  // 设置存储类
      */
     val keepAliveAlways: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEPALIVE_ALWAYS] ?: true }  // 常驻保活开关 Flow，默认 true
     suspend fun setKeepAliveAlways(enabled: Boolean) = context.dataStore.edit { it[KEY_KEEPALIVE_ALWAYS] = enabled }  // 设置常驻保活开关
+    /**
+     * S4：无无障碍兜底通道开关（UiAutomation + Shizuku），默认关闭。
+     *
+     * 开启后仅在无障碍服务未连接时接管，a11y 恢复立即交还；不影响主链路默认行为。
+     */
+    val automationFallbackEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTOMATION_FALLBACK] ?: false }  // 兜底通道开关 Flow，默认 false
+    suspend fun setAutomationFallback(enabled: Boolean) = context.dataStore.edit { it[KEY_AUTOMATION_FALLBACK] = enabled }  // 设置兜底通道开关
     /** 当前拦截模式 ID（§10.5 N2-a）：smart / standard / strict；默认智能模式（§5.46 观察模式移除）。 */
     val notificationMode: Flow<String> = context.dataStore.data.map { prefs ->  // 当前模式 Flow
         val stored = prefs[KEY_NOTI_MODE]  // 读存量值
@@ -167,6 +174,7 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_NOTI_MGR = booleanPreferencesKey("notification_manager_enabled")  // 通知管理总开关键（§10.3）
         private val KEY_KEEPALIVE_OVERLAY = booleanPreferencesKey("keepalive_overlay_enabled")  // 1px 悬浮窗保活开关键（R-M14，默认关）
         private val KEY_KEEPALIVE_ALWAYS = booleanPreferencesKey("keepalive_always")  // 常驻保活开关键（§5.59 P2，默认关）
+        private val KEY_AUTOMATION_FALLBACK = booleanPreferencesKey("automation_fallback_enabled")  // S4 无无障碍兜底开关键（默认关）
         private val KEY_NOTI_MODE = stringPreferencesKey("notification_mode")  // 当前拦截模式键（§10.5 N2-a）
         private val KEY_TOTAL_SKIP = intPreferencesKey("total_skip_count")  // 累计跳过次数键
         private val KEY_OFFICIAL_SEEDED = booleanPreferencesKey("official_source_seeded")  // 官方源播种标记键

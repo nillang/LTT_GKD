@@ -110,6 +110,7 @@ fun SettingsScreen( // 设置主组件
     val skipNoti by vm.skipNotificationEnabled.collectAsState(initial = false) // 跳过通知
     val notiMgr by vm.notificationEnabled.collectAsState(initial = false) // 通知管理总开关（§10.3）
     val keepAliveAlways by vm.keepAliveAlways.collectAsState(initial = false) // 常驻保活开关（§5.59 P2，默认关）
+    val automationFallback by vm.automationFallbackEnabled.collectAsState(initial = false) // S4 无无障碍兜底（默认关）
     val deviceId by vm.deviceId.collectAsState(initial = "") // 设备 ID
     val verboseLog by vm.logEnabled.collectAsState(initial = false) // 详细日志（V/D）
 
@@ -342,6 +343,21 @@ fun SettingsScreen( // 设置主组件
                     }
                     Switch(checked = keepAliveAlways, onCheckedChange = { // 常驻开关
                         vm.setKeepAliveAlways(it) // ViewModel 异步保存并拉起保活服务
+                    })
+                }
+                CardDivider() // 分隔线（常驻保活 / 无无障碍兜底）
+                Row(verticalAlignment = Alignment.CenterVertically) { // S4 无无障碍兜底开关行（默认关闭）
+                    Column(Modifier.weight(1f)) { // 文本列
+                        Text("无无障碍兜底（实验）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "无障碍掉绑期间通过 Shizuku 的 UiAutomation 临时接管；需要 Shizuku 授权，默认关闭。" +
+                                "无障碍恢复后立即交还，不影响正常跳过",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = automationFallback, onCheckedChange = { // 兜底通道开关
+                        vm.setAutomationFallbackEnabled(it) // ViewModel 异步保存，编排器响应式接管
                     })
                 }
             }

@@ -40,6 +40,15 @@
 -keep interface com.ltt.gkd.service.IShellService { *; }
 -keep class com.ltt.gkd.service.IShellService$Stub { *; }
 -keep class com.ltt.gkd.service.IShellService$Stub$Proxy { *; }
+
+# S4：UiAutomation 常驻 UserService（同样由 Shizuku 反射实例化，R8 看不到 new 调用）
+-keep class com.ltt.gkd.automation.AutomationServiceImpl { <init>(); *; }
+-keep interface com.ltt.gkd.service.IUiAutomationService { *; }
+-keep class com.ltt.gkd.service.IUiAutomationService$Stub { *; }
+-keep class com.ltt.gkd.service.IUiAutomationService$Stub$Proxy { *; }
+-keep interface com.ltt.gkd.service.IUiAutomationCallback { *; }
+-keep class com.ltt.gkd.service.IUiAutomationCallback$Stub { *; }
+-keep class com.ltt.gkd.service.IUiAutomationCallback$Stub$Proxy { *; }
 # Shizuku 客户端（binder 通过 ContentProvider 暴露，反射面需保留）
 -keep class rikka.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
