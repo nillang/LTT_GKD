@@ -111,6 +111,7 @@ fun SettingsScreen( // 设置主组件
     val notiMgr by vm.notificationEnabled.collectAsState(initial = false) // 通知管理总开关（§10.3）
     val keepAliveAlways by vm.keepAliveAlways.collectAsState(initial = false) // 常驻保活开关（§5.59 P2，默认关）
     val automationFallback by vm.automationFallbackEnabled.collectAsState(initial = false) // S4 无无障碍兜底（默认关）
+    val newSkipEngine by vm.newSkipEngine.collectAsState(initial = true) // 新版跳过引擎（默认开）
     val deviceId by vm.deviceId.collectAsState(initial = "") // 设备 ID
     val verboseLog by vm.logEnabled.collectAsState(initial = false) // 详细日志（V/D）
 
@@ -359,6 +360,19 @@ fun SettingsScreen( // 设置主组件
                     Switch(checked = automationFallback, onCheckedChange = { // 兜底通道开关
                         vm.setAutomationFallbackEnabled(it) // ViewModel 异步保存，编排器响应式接管
                     })
+                }
+                CardDivider() // 分隔线（无无障碍兜底 / 新版跳过引擎）
+                Row(verticalAlignment = Alignment.CenterVertically) { // 新版跳过引擎开关行（默认开启）
+                    Column(Modifier.weight(1f)) { // 文本列
+                        Text("新版跳过引擎", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "只查找跳过按钮本身，不再遍历整个页面；可识别倒计时数字与只有描述的按钮，确认无误才点击。" +
+                                "关闭即回到旧引擎，下次服务重连生效",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = newSkipEngine, onCheckedChange = { vm.setNewSkipEngine(it) })
                 }
             }
         }

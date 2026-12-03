@@ -17,6 +17,15 @@ import com.ltt.gkd.data.rule.Rule
 import com.ltt.gkd.data.rule.RuleEngine
 import com.ltt.gkd.data.rule.RuleMatcher
 import com.ltt.gkd.data.rule.RuleRepository
+import com.ltt.gkd.accessibility.scan.BudgetedDfs
+import com.ltt.gkd.accessibility.scan.FastQuery
+import com.ltt.gkd.accessibility.scan.MissDumpRecorder
+import com.ltt.gkd.accessibility.scan.ScanOutcome
+import com.ltt.gkd.accessibility.scan.ScanRequest
+import com.ltt.gkd.accessibility.scan.ScanScheduler
+import com.ltt.gkd.accessibility.scan.SkipEngineFlags
+import com.ltt.gkd.accessibility.scan.SkipScanner
+import com.ltt.gkd.gesture.GestureSimulator
 import com.ltt.gkd.util.AppLabelResolver
 import com.ltt.gkd.util.Logger
 import com.ltt.gkd.util.NodeUtils
@@ -76,6 +85,21 @@ class WindowEventProcessor(
      */
     private val session = SplashSession.shared
 
+    /**
+     * 新版跳过引擎（方案-跳过引擎重构，§5.69）：构造时取开关快照，切换后下次服务重连生效。
+     * 开屏窗口内的匹配交给 [scheduler] + [scanner]（快速查询、合并调度、三类候选、二次机会）；
+     * 窗口外（仅 ID 规则）与开关关闭时走原路径。
+     */
+    private val newEngine = SkipEngineFlags.newEngine
+    private val scanner by lazy { SkipScanner(service, executor, GestureSimulator(service)) }
+    private val scheduler by lazy { ScanScheduler(scope, { launchGeneration }) { r -> runScan(r) } }
+    private val missDump by lazy {
+        MissDumpRecorder(
+            service.getSharedPreferences(MissDumpRecorder.PREFS_NAME, android.content.Context.MODE_PRIVATE),
+            System::currentTimeMillis
+        )
+    }
+
     /** 前台切换代数：动作/OCR 提交前校验，防止旧事件把结果写到新一次启动上。 */
     private val launchGeneration get() = session.generation
     private val lastPkg get() = session.currentPkg // 上次事件包名，用于检测应用切换
@@ -99,6 +123,8 @@ class WindowEventProcessor(
          * 开屏广告一般在冷启动数秒内出现，窗口取较短值以最大限度避免在应用内页误点。
          */
         private const val SPLASH_WINDOW_MS = 6000L  // 开屏窗口时长（毫秒）
+        /** 新引擎：窗口结束检查在窗口关闭后再等的时长（让最后一轮扫描先完成）。 */
+        private const val WINDOW_END_GRACE_MS = 50L
         /**
          * 窗口错位重试等待（毫秒）：快速连续切换应用时，事件包名与 rootInActiveWindow 窗口包名短暂不一致，
          * 等待该时长后重取一次窗口快照再匹配（参考 GKD 去抖思路），避免直接丢弃导致漏跳。
@@ -161,6 +187,10 @@ class WindowEventProcessor(
         fromWindowState: Boolean = false,
         trigger: String = if (fromWindowState) "ws" else "content"
     ) { // 入口：处理事件
+        if (newEngine) { // 新引擎：事件只更新会话状态并提交扫描请求，不读节点树、不丢事件
+            processEvent(pkg, cls, fromWindowState, trigger)
+            return
+        }
         // R-M5：并发事件直接丢弃（旧实现用大锁串行化，后续事件会排队并在锁外延迟后重复点击）。
         if (!attemptInFlight.compareAndSet(false, true)) { // 已有事件在处理
             pkg?.let { logSilent(it, "事件处理中，丢弃并发事件") } // 采样记录，避免刷屏
@@ -300,6 +330,74 @@ class WindowEventProcessor(
         Logger.i("event=splash_scan pkg=$pkg dt=$dt trig=$trigger took=$tookMs result=$result")
     }
 
+    /** 新引擎：一次新的开屏开始——清扫描状态、排开屏节拍、排窗口结束检查。 */
+    private fun onNewLaunch(pkg: String, cls: String?, generation: Long) {
+        scanner.onNewLaunch()
+        val foregroundAt = session.foregroundAt
+        scheduler.armBeats(pkg, cls, generation, foregroundAt, System::currentTimeMillis)
+        scope.launch {
+            delay((foregroundAt + SPLASH_WINDOW_MS + WINDOW_END_GRACE_MS - System.currentTimeMillis()).coerceAtLeast(0))
+            if (generation == launchGeneration && !session.skipped) runCatching { onWindowEnd(pkg) }
+                .onFailure { Logger.w("开屏窗口结束检查异常（已兜底）", it) }
+        }
+    }
+
+    /** 新引擎：执行一轮扫描（调度器串行调用）。窗口根只在这里读取一次。 */
+    private suspend fun runScan(r: ScanRequest) {
+        val now = System.currentTimeMillis()
+        if (r.generation != launchGeneration || session.currentPkg != r.pkg || !session.inWindow(now)) return
+        val root = service.rootInActiveWindow ?: return
+        try {
+            if (root.packageName?.toString() != r.pkg) return // 窗口尚未稳定到目标应用：交给下一个事件/节拍
+            val rules = SkipOrchestrator.effectiveCandidates(engine.candidates(r.pkg, r.cls, now), true)
+            if (rules.isEmpty()) return
+            val start = android.os.SystemClock.uptimeMillis()
+            val q0 = FastQuery.queryCount
+            val dm = service.resources.displayMetrics
+            val out = scanner.scan(root, r.pkg, rules, now - session.foregroundAt, dm.widthPixels, dm.heightPixels)
+            val result = when (out) {
+                is ScanOutcome.Skipped -> "skipped cat=${out.category}"
+                is ScanOutcome.NoHit -> "no_hit ad=${out.adSignal}"
+            }
+            Logger.i(
+                "event=splash_scan pkg=${r.pkg} dt=${now - session.foregroundAt} trig=${r.trigger} " +
+                    "took=${android.os.SystemClock.uptimeMillis() - start} q=${FastQuery.queryCount - q0} " +
+                    "coalesced=${scheduler.coalescedCount} result=$result"
+            )
+            if (out is ScanOutcome.Skipped) onSkipSucceeded(r.pkg, out.rule, out.matchedText, r.generation)
+        } finally {
+            NodeUtils.safeRecycle(root)
+        }
+    }
+
+    /** 新引擎：开屏窗口结束仍未跳过——归类本次打开，必要时记录漏跳现场。 */
+    private fun onWindowEnd(pkg: String) {
+        val root = service.rootInActiveWindow ?: return
+        try {
+            if (root.packageName?.toString() != pkg) return
+            val ad = scanner.sawAdSignal || FastQuery.anyText(root, SkipScanner.AD_KEYWORDS)
+            classifyLaunch(
+                pkg,
+                if (ad) AdSignalDetector.Signal.PRESENT else AdSignalDetector.Signal.ABSENT,
+                "新引擎：开屏窗口内未找到可安全点击的跳过按钮"
+            )
+            if (!ad || !missDump.shouldDump(pkg)) return
+            val kept = BudgetedDfs.collect(
+                root, SkipScanner.SLOW_PATH_DEADLINE_MS, SkipScanner.SLOW_PATH_MAX_NODES,
+                android.os.SystemClock::uptimeMillis
+            ) { true }
+            try {
+                val h = service.resources.displayMetrics.heightPixels
+                Logger.i("event=splash_miss_dump ${missDump.format(pkg, kept.map { it.view }, h)}")
+                missDump.record(pkg)
+            } finally {
+                kept.forEach { if (it.node !== root) NodeUtils.safeRecycle(it.node) }
+            }
+        } finally {
+            NodeUtils.safeRecycle(root)
+        }
+    }
+
     /**
      * 新版开屏会话切换（调用方须持有 [lock]）；切换时记一条 I 级日志，便于真机核对每次窗口为何重开。
      *
@@ -336,7 +434,12 @@ class WindowEventProcessor(
         val cold: Boolean
     )
 
-    private suspend fun processEvent(pkgRaw: String?, cls: String?, fromWindowState: Boolean): EventOutcome? { // 内部：实际处理逻辑
+    private suspend fun processEvent(
+        pkgRaw: String?,
+        cls: String?,
+        fromWindowState: Boolean,
+        trigger: String = if (fromWindowState) "ws" else "content"
+    ): EventOutcome? { // 内部：实际处理逻辑
         var pkg = pkgRaw ?: return null // 取事件来源包名（位错时可能被窗口包名改写），无则返回
         val ignoreReason = SkipOrchestrator.ignoreReason(
             pkg, service.packageName, isSystemUi(pkg), whitelist.isWhitelisted(pkg)
@@ -399,6 +502,11 @@ class WindowEventProcessor(
             return null // 直接返回
         }
         val generation = state.generation // 本轮代数快照
+        if (newEngine && state.inSplashWindow) { // 新引擎：开屏窗口内交给调度器（读节点树推迟到真正执行扫描时，且只读一次）
+            if (state.switched) onNewLaunch(pkg, cls, generation)
+            scheduler.request(ScanRequest(pkg, cls, trigger, generation))
+            return null
+        }
 
         var root = service.rootInActiveWindow ?: run { // 取当前窗口根节点（var 便于错位重试时替换）
             // 服务重连瞬间可能高频为空，按包名采样避免刷屏

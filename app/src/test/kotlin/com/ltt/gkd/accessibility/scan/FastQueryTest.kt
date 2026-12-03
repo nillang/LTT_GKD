@@ -75,6 +75,26 @@ class FastQueryTest {
         assertEquals(selfBounds, v.targetBounds)
     }
 
+    /** 真机：系统查询不区分大小写且按子串匹配，"Ad" 命中哔哩哔哩首页的 Download 等文字，误判为有广告。 */
+    @Test
+    fun `广告特征中的英文关键词须为独立单词`() {
+        fun rootWith(text: String): AccessibilityNodeInfo {
+            val n = node(text = text)
+            return mockk(relaxed = true) { every { findAccessibilityNodeInfosByText("Ad") } returns listOf(n) }
+        }
+        assertEquals(false, FastQuery.anyText(rootWith("Download"), listOf("Ad")))
+        assertEquals(false, FastQuery.anyText(rootWith("ad"), listOf("Ad")))
+        assertEquals(true, FastQuery.anyText(rootWith("Ad"), listOf("Ad")))
+        assertEquals(true, FastQuery.anyText(rootWith("Ad · 3s"), listOf("Ad")))
+    }
+
+    @Test
+    fun `广告特征中的中文关键词按包含匹配`() {
+        val n = node(text = "品牌广告")
+        val root: AccessibilityNodeInfo = mockk(relaxed = true) { every { findAccessibilityNodeInfosByText("广告") } returns listOf(n) }
+        assertEquals(true, FastQuery.anyText(root, listOf("广告")))
+    }
+
     @Test
     fun `预算到期立即停止遍历`() {
         val leaves = (0 until 10).map { node(text = "n$it") }

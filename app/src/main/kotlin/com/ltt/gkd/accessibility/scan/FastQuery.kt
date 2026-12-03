@@ -26,12 +26,22 @@ object FastQuery {
     fun byViewIds(root: AccessibilityNodeInfo, ids: Collection<String>): List<QueriedNode> =
         collect(ids) { id -> root.findAccessibilityNodeInfosByViewId(id) }
 
-    /** 任一关键词存在可见节点即返回 true（广告特征判定），查到的节点全部回收。 */
+    /**
+     * 任一关键词存在可见节点即返回 true（广告特征判定），查到的节点全部回收。
+     *
+     * 系统查询不区分大小写且按子串匹配：英文关键词必须是大小写一致的独立单词
+     * （真机："Ad" 命中哔哩哔哩首页的 Download 等文字，误判为有广告）；中文关键词按包含匹配。
+     */
     fun anyText(root: AccessibilityNodeInfo, keywords: Collection<String>): Boolean {
         for (k in normalize(keywords)) {
             queryCount++
             val nodes = runCatching { root.findAccessibilityNodeInfosByText(k) }.getOrNull() ?: continue
-            val hit = nodes.any { it.isVisibleToUser }
+            val word = if (k.all { it.code < 128 }) Regex("(?<![A-Za-z])${Regex.escape(k)}(?![A-Za-z])") else null
+            val hit = nodes.any { n ->
+                n.isVisibleToUser && listOfNotNull(n.text, n.contentDescription).any { t ->
+                    word?.containsMatchIn(t) ?: t.contains(k)
+                }
+            }
             nodes.forEach(NodeUtils::safeRecycle)
             if (hit) return true
         }

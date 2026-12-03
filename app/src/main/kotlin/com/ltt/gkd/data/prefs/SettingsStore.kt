@@ -61,6 +61,9 @@ class SettingsStore(private val context: Context) {  // 设置存储类
      */
     val automationFallbackEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTOMATION_FALLBACK] ?: false }  // 兜底通道开关 Flow，默认 false
     suspend fun setAutomationFallback(enabled: Boolean) = context.dataStore.edit { it[KEY_AUTOMATION_FALLBACK] = enabled }  // 设置兜底通道开关
+    /** 新版跳过引擎（方案-跳过引擎重构，默认开启；关闭即回到旧引擎，下次服务重连生效）。 */
+    val newSkipEngine: Flow<Boolean> = context.dataStore.data.map { it[KEY_NEW_SKIP_ENGINE] ?: true }
+    suspend fun setNewSkipEngine(enabled: Boolean) = context.dataStore.edit { it[KEY_NEW_SKIP_ENGINE] = enabled }  // 设置新版跳过引擎开关
     /** 当前拦截模式 ID（§10.5 N2-a）：smart / standard / strict；默认智能模式（§5.46 观察模式移除）。 */
     val notificationMode: Flow<String> = context.dataStore.data.map { prefs ->  // 当前模式 Flow
         val stored = prefs[KEY_NOTI_MODE]  // 读存量值
@@ -174,6 +177,7 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_NOTI_MGR = booleanPreferencesKey("notification_manager_enabled")  // 通知管理总开关键（§10.3）
         private val KEY_KEEPALIVE_OVERLAY = booleanPreferencesKey("keepalive_overlay_enabled")  // 1px 悬浮窗保活开关键（R-M14，默认关）
         private val KEY_KEEPALIVE_ALWAYS = booleanPreferencesKey("keepalive_always")  // 常驻保活开关键（§5.59 P2，默认关）
+        private val KEY_NEW_SKIP_ENGINE = booleanPreferencesKey("new_skip_engine")  // 新版跳过引擎开关键
         private val KEY_AUTOMATION_FALLBACK = booleanPreferencesKey("automation_fallback_enabled")  // S4 无无障碍兜底开关键（默认关）
         private val KEY_NOTI_MODE = stringPreferencesKey("notification_mode")  // 当前拦截模式键（§10.5 N2-a）
         private val KEY_TOTAL_SKIP = intPreferencesKey("total_skip_count")  // 累计跳过次数键

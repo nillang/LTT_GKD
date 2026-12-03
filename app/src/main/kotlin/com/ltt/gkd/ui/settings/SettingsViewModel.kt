@@ -45,6 +45,12 @@ class SettingsViewModel(
 
     /** S4 无无障碍兜底开关（UiAutomation + Shizuku，默认关）。 */
     val automationFallbackEnabled: Flow<Boolean> = settings.automationFallbackEnabled
+    val newSkipEngine: Flow<Boolean> = settings.newSkipEngine
+
+    /** 新版跳过引擎开关：下次无障碍服务重连生效。 */
+    fun setNewSkipEngine(enabled: Boolean) {
+        scope.launch { settings.setNewSkipEngine(enabled) }
+    }
 
 
     /** 设备 ID。 */
