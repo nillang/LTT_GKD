@@ -61,6 +61,9 @@ class SettingsStore(private val context: Context) {  // 设置存储类
      */
     val automationFallbackEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTOMATION_FALLBACK] ?: false }  // 兜底通道开关 Flow，默认 false
     suspend fun setAutomationFallback(enabled: Boolean) = context.dataStore.edit { it[KEY_AUTOMATION_FALLBACK] = enabled }  // 设置兜底通道开关
+    /** 新版开屏判定（2026-12-03，默认开启；关闭即回到旧逻辑，便于对比）。 */
+    val newSplashLogic: Flow<Boolean> = context.dataStore.data.map { it[KEY_NEW_SPLASH_LOGIC] ?: true }
+    suspend fun setNewSplashLogic(enabled: Boolean) = context.dataStore.edit { it[KEY_NEW_SPLASH_LOGIC] = enabled }  // 设置新版开屏判定开关
     /** 当前拦截模式 ID（§10.5 N2-a）：smart / standard / strict；默认智能模式（§5.46 观察模式移除）。 */
     val notificationMode: Flow<String> = context.dataStore.data.map { prefs ->  // 当前模式 Flow
         val stored = prefs[KEY_NOTI_MODE]  // 读存量值
@@ -174,6 +177,7 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_NOTI_MGR = booleanPreferencesKey("notification_manager_enabled")  // 通知管理总开关键（§10.3）
         private val KEY_KEEPALIVE_OVERLAY = booleanPreferencesKey("keepalive_overlay_enabled")  // 1px 悬浮窗保活开关键（R-M14，默认关）
         private val KEY_KEEPALIVE_ALWAYS = booleanPreferencesKey("keepalive_always")  // 常驻保活开关键（§5.59 P2，默认关）
+        private val KEY_NEW_SPLASH_LOGIC = booleanPreferencesKey("new_splash_logic")  // 新版开屏判定开关键
         private val KEY_AUTOMATION_FALLBACK = booleanPreferencesKey("automation_fallback_enabled")  // S4 无无障碍兜底开关键（默认关）
         private val KEY_NOTI_MODE = stringPreferencesKey("notification_mode")  // 当前拦截模式键（§10.5 N2-a）
         private val KEY_TOTAL_SKIP = intPreferencesKey("total_skip_count")  // 累计跳过次数键

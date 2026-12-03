@@ -17,6 +17,7 @@ import com.ltt.gkd.data.rule.Rule
 import com.ltt.gkd.data.rule.RuleEngine
 import com.ltt.gkd.data.rule.RuleMatcher
 import com.ltt.gkd.data.rule.RuleRepository
+import com.ltt.gkd.data.rule.TextMatchGuard
 import com.ltt.gkd.util.AppLabelResolver
 import com.ltt.gkd.util.Logger
 import com.ltt.gkd.util.NodeUtils
@@ -70,15 +71,18 @@ class WindowEventProcessor(
     /** 单一事件在飞标记：并发事件直接丢弃，保证"一次开屏最多点一次"（R-M5）。 */
     private val attemptInFlight = AtomicBoolean(false)
 
+    /**
+     * 新版开屏判定（2026-12-03，设置页可切回旧逻辑）：构造时取快照，切换开关后下次服务重连生效。
+     * 新模式用进程级共享会话（重连不归零、与 S4 共用），旧模式每个实例各自一份（与原实现一致）。
+     */
+    private val newSplashLogic = TextMatchGuard.newSplashLogic
+    private val session = if (newSplashLogic) SplashSession.shared else SplashSession(SPLASH_WINDOW_MS)
+
     /** 前台切换代数：动作/OCR 提交前校验，防止旧事件把结果写到新一次启动上。 */
-    @Volatile
-    private var launchGeneration = 0L
-    @Volatile // 保证多线程可见性
-    private var lastPkg: String? = null // 上次事件包名，用于检测应用切换
-    @Volatile // 保证多线程可见性
-    private var pkgForegroundAt = 0L // 当前应用切到前台的时间戳，用于界定"开屏窗口"
-    @Volatile // 保证多线程可见性
-    private var skippedThisLaunch = false // 本次进入该应用是否已成功跳过（跳过后即关闭通用兜底，避免误点首页）
+    private val launchGeneration get() = session.generation
+    private val lastPkg get() = session.currentPkg // 上次事件包名，用于检测应用切换
+    private val pkgForegroundAt get() = session.foregroundAt // 当前应用切到前台的时间戳，用于界定"开屏窗口"
+    private val skippedThisLaunch get() = session.skipped // 本次进入该应用是否已成功跳过（跳过后即关闭通用兜底，避免误点首页）
     @Volatile // 保证多线程可见性
     private var currentLaunchCold = true // 本次进入该应用是否为冷启动（§5.38 B2：热启动拉长 OCR 节流）
 
@@ -272,14 +276,23 @@ class WindowEventProcessor(
      */
     suspend fun onScreenOn() { // 屏幕亮起/解锁时重置开屏检测
         lock.withLock { // 加锁避免并发（纯内存操作，无 IO/无延时）
-            lastPkg = null // 强制下次事件视为切换，重新进入开屏窗口
-            pkgForegroundAt = 0L // 清空前台时间
-            skippedThisLaunch = false // 重置"已跳过"标记
-            launchGeneration++ // 代数递增：此前在途的动作/OCR 结果不得再提交
+            session.onScreenOn() // 清空前台/已跳过并递增代数：下次事件视为切换，此前在途结果不得再提交
             engine.resetThrottle() // 重置规则引擎节流
             ocr.resetThrottle() // 重置 OCR 按包名节流
             Logger.i("屏幕亮起/解锁，已重置开屏检测") // 记录重置（此前成功路径完全静默，无法验证 §5.34 是否生效）
         }
+    }
+
+    /**
+     * 新版开屏会话切换（调用方须持有 [lock]）；切换时记一条 I 级日志，便于真机核对每次窗口为何重开。
+     *
+     * @return 是否开启了新的开屏窗口
+     */
+    private fun switchSession(pkg: String, fromWindowState: Boolean, now: Long): Boolean {
+        val from = session.currentPkg
+        val switched = session.onEvent(pkg, fromWindowState, transient = false, now = now)
+        if (switched) Logger.i("event=splash_switch pkg=$pkg from=${from ?: "none"} ws=$fromWindowState")
+        return switched
     }
 
     /**
@@ -308,10 +321,19 @@ class WindowEventProcessor(
 
     private suspend fun processEvent(pkgRaw: String?, cls: String?, fromWindowState: Boolean): EventOutcome? { // 内部：实际处理逻辑
         var pkg = pkgRaw ?: return null // 取事件来源包名（位错时可能被窗口包名改写），无则返回
-        // 自身窗口/系统 UI/白名单：纯判断，用 Orchestrator 统一短路（R-M11）
-        when (SkipOrchestrator.ignoreReason(
+        val ignoreReason = SkipOrchestrator.ignoreReason(
             pkg, service.packageName, isSystemUi(pkg), whitelist.isWhitelisted(pkg)
-        )) {
+        )
+        if (newSplashLogic) {
+            // 新版：输入法/状态栏等临时浮层既不扫描、也不改变"当前前台"（真机：百度输入法事件会重开抖音的开屏窗口）
+            if (SplashSession.isTransient(service, pkg)) return null
+            // 桌面/白名单/自身虽不扫描，但仍是"前台"：记录下来，回到原应用时才会被识别为重新进入（热启动开屏）
+            if (ignoreReason != SkipOrchestrator.IgnoreReason.NONE && fromWindowState) {
+                lock.withLock { switchSession(pkg, fromWindowState = true, System.currentTimeMillis()) }
+            }
+        }
+        // 自身窗口/系统 UI/白名单：纯判断，用 Orchestrator 统一短路（R-M11）
+        when (ignoreReason) {
             SkipOrchestrator.IgnoreReason.SELF -> { // 本应用自身
                 Logger.d("忽略本应用自身窗口事件") // 记录 debug
                 return null
@@ -332,22 +354,26 @@ class WindowEventProcessor(
         val prevOpen = if (pkg != lastPkg) launchStore.lastOpenAt(pkg) else null // 该包名上一次打开时间
         // 短锁：只做纯内存状态判断与更新；节点匹配/OCR/delay/落盘全部在锁外
         val state = lock.withLock {
-            val isIdleReentry = SkipOrchestrator.isIdleReentry(
-                pkg, lastPkg, fromWindowState, now, pkgForegroundAt, IDLE_REENTRY_MS
-            ) // §5.41 空闲重入
             var switched = false // 是否发生前台切换
-            if (pkg != lastPkg || isIdleReentry) { // 包名变化或空闲重入
-                if (isIdleReentry) { // 空闲重入显式记录
-                    Logger.i("前台停留 ${(now - pkgForegroundAt) / 1000}s 后重入 $pkg，重置开屏检测（§5.41）")
+            if (newSplashLogic) {
+                // 新版：只有真的换了应用才重开窗口（不再有"停留 30 秒后换页面 = 重新进入"）
+                switched = switchSession(pkg, fromWindowState, now)
+            } else {
+                val isIdleReentry = SkipOrchestrator.isIdleReentry(
+                    pkg, lastPkg, fromWindowState, now, pkgForegroundAt, IDLE_REENTRY_MS
+                ) // §5.41 空闲重入
+                if (pkg != lastPkg || isIdleReentry) { // 包名变化或空闲重入
+                    if (isIdleReentry) { // 空闲重入显式记录
+                        Logger.i("前台停留 ${(now - pkgForegroundAt) / 1000}s 后重入 $pkg，重置开屏检测（§5.41）")
+                    }
+                    session.restart(pkg, now) // 更新包名/前台时间、清"已跳过"、代数递增
+                    switched = true // 标记已切换
                 }
+            }
+            if (switched) {
                 engine.resetThrottle() // 重置规则引擎节流
                 ocr.resetThrottle() // 重置 OCR 按包名节流
                 currentLaunchCold = prevOpen == null || (now - prevOpen) > COLD_LAUNCH_THRESHOLD_MS // 冷启动判定
-                lastPkg = pkg // 更新上次包名
-                pkgForegroundAt = now // 记录本次进入前台时间
-                skippedThisLaunch = false // 新的一次进入，重置"已跳过"
-                launchGeneration++ // 代数递增，旧在途动作失效
-                switched = true // 标记已切换
             }
             val candidates = engine.candidates(pkg, cls, now) // 取出候选规则（纯内存）
             val inWindow = SkipOrchestrator.isInSplashWindow(
@@ -663,7 +689,7 @@ class WindowEventProcessor(
             if (generation != launchGeneration) { // 旧前台的迟到结果
                 false // 不提交
             } else {
-                skippedThisLaunch = true // 本次进入已成功跳过：关闭通用兜底，避免随后在首页/信息流误点
+                session.markSkipped() // 本次进入已成功跳过：关闭通用兜底，避免随后在首页/信息流误点
                 engine.markTriggered(rule.id, System.currentTimeMillis()) // 规则节流（仅内存）
                 true
             }

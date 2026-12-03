@@ -21,6 +21,37 @@ object TextMatchGuard {
     const val MAX_LABEL_LEN = 16
 
     /**
+     * 新版开屏判定开关（2026-12-03，设置页可切回旧逻辑对比）。
+     * 开启时字面量多字符关键词走严格按钮文案判定，见 [isButtonLabel]。
+     */
+    @Volatile var newSplashLogic: Boolean = true
+
+    /** 数字/空白/标点/符号：倒计时与分隔符（"5s | 跳过"、"跳过(3)"、"跳过 >"）。 */
+    private val NOISE = Regex("[\\p{N}\\p{Z}\\s\\p{P}\\p{S}]")
+
+    /** 按钮文案里允许出现的填充词（长的在前，避免"即可"被"可"拆开）。 */
+    private val FILLERS = listOf("广告", "廣告", "点击", "點擊", "即可", "click", "tap", "ads", "ad", "秒", "后", "後", "可", "s")
+
+    /**
+     * 严格按钮文案判定：去掉关键词后，剩余部分去掉数字/空白/标点/填充词必须为空。
+     *
+     * "跳过 5""5秒后可跳过""Skip Ad" 命中；"新电脑为什么要跳过联网"剩下"新电脑为什么要联网"，不命中
+     * （真机误点样本：抖音搜索历史被反复点击）。
+     */
+    internal fun isButtonLabel(s: String, keyword: String, ignoreCase: Boolean): Boolean {
+        val idx = s.indexOf(keyword, ignoreCase = ignoreCase)
+        if (idx < 0) return false
+        var rest = (s.substring(0, idx) + s.substring(idx + keyword.length)).replace(NOISE, "")
+        var changed = true
+        while (rest.isNotEmpty() && changed) { // 反复剥离填充词，直到不再变化
+            val before = rest
+            FILLERS.forEach { rest = rest.replace(it, "", ignoreCase = true) }
+            changed = rest != before
+        }
+        return rest.isEmpty()
+    }
+
+    /**
      * 将规则关键词列表编译为正则（带 LRU 缓存，委托 [PatternUtils]）。
      *
      * @param target 提供 regex / caseInsensitive 配置
@@ -36,7 +67,12 @@ object TextMatchGuard {
      * @param patterns 预编译的正则（仅 regex 模式使用；非正则模式可传空列表）
      * @return 是否命中
      */
-    fun matches(raw: CharSequence, target: MatchTarget, patterns: List<Pattern> = emptyList()): Boolean {
+    fun matches(
+        raw: CharSequence,
+        target: MatchTarget,
+        patterns: List<Pattern> = emptyList(),
+        strict: Boolean = newSplashLogic
+    ): Boolean {
         val s = raw.toString().trim() // 去空白
         if (s.isEmpty()) return false // 空文本不匹配
         if (target.regex) return patterns.any { it.matcher(s).find() } // 正则模式：沿用子串查找
@@ -47,7 +83,8 @@ object TextMatchGuard {
             when {
                 k.isEmpty() -> false // 空关键词忽略
                 k.length == 1 -> s.equals(k, ignoreCase = ignoreCase) // 单字符：整段精确相等（防乘号误命中）
-                else -> s.contains(k, ignoreCase = ignoreCase) // 多字符：包含匹配
+                strict -> isButtonLabel(s, k, ignoreCase) // 多字符（新版）：严格按钮文案
+                else -> s.contains(k, ignoreCase = ignoreCase) // 多字符（旧版）：包含匹配
             }
         }
     }

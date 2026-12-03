@@ -111,6 +111,7 @@ fun SettingsScreen( // 设置主组件
     val notiMgr by vm.notificationEnabled.collectAsState(initial = false) // 通知管理总开关（§10.3）
     val keepAliveAlways by vm.keepAliveAlways.collectAsState(initial = false) // 常驻保活开关（§5.59 P2，默认关）
     val automationFallback by vm.automationFallbackEnabled.collectAsState(initial = false) // S4 无无障碍兜底（默认关）
+    val newSplashLogic by vm.newSplashLogic.collectAsState(initial = true) // 新版开屏判定（默认开）
     val deviceId by vm.deviceId.collectAsState(initial = "") // 设备 ID
     val verboseLog by vm.logEnabled.collectAsState(initial = false) // 详细日志（V/D）
 
@@ -359,6 +360,19 @@ fun SettingsScreen( // 设置主组件
                     Switch(checked = automationFallback, onCheckedChange = { // 兜底通道开关
                         vm.setAutomationFallbackEnabled(it) // ViewModel 异步保存，编排器响应式接管
                     })
+                }
+                CardDivider() // 分隔线（无无障碍兜底 / 新版开屏判定）
+                Row(verticalAlignment = Alignment.CenterVertically) { // 新版开屏判定开关行（默认开启）
+                    Column(Modifier.weight(1f)) { // 文本列
+                        Text("新版开屏判定", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "只在真正打开应用时检测跳过按钮，且只认按钮式文案（防止点到搜索记录里的「跳过」）。" +
+                                "关闭即回到旧逻辑，用于对比；切换后下次服务重连完全生效",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = newSplashLogic, onCheckedChange = { vm.setNewSplashLogic(it) })
                 }
             }
         }
