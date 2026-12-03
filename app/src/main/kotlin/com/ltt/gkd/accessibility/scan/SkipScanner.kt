@@ -63,6 +63,7 @@ class SkipScanner(
     /**
      * @param rules 当前开屏窗口内生效的候选规则（已按应用过滤）
      * @param elapsedMs 距进入前台的毫秒数
+     * @param beat 是否开屏节拍触发：数字查询（9 次 IPC）只在节拍做，事件触发的扫描只查跳过文案（G1 单轮 ≤150ms）
      */
     suspend fun scan(
         root: AccessibilityNodeInfo,
@@ -70,7 +71,8 @@ class SkipScanner(
         rules: List<Rule>,
         elapsedMs: Long,
         screenW: Int,
-        screenH: Int
+        screenH: Int,
+        beat: Boolean = true
     ): ScanOutcome {
         val textRules = rules.filter { (it.match.type == MatchType.TEXT || it.match.type == MatchType.DESC) && !it.match.regex }
         val fallbackRule = rules.filter { it.match.type != MatchType.OCR }.minByOrNull { it.priority } ?: return ScanOutcome.NoHit(sawAdSignal)
@@ -107,7 +109,7 @@ class SkipScanner(
             }
 
             // ---------- B：数字倒计时（需确认递减 + 广告特征） ----------
-            if (elapsedMs >= COUNTDOWN_AFTER_MS) {
+            if (beat && elapsedMs >= COUNTDOWN_AFTER_MS) {
                 val digits = FastQuery.byTexts(root, DIGITS).also(held::addAll)
                 for (q in digits) {
                     if (!usable(q.view, screenW, screenH) || !SplashCandidates.inCorner(q.view, screenW, screenH)) continue
@@ -144,6 +146,8 @@ class SkipScanner(
     /** 点击 → 复核 → 第二次机会（同一目标改用手势）→ 再复核。 */
     private suspend fun click(pkg: String, q: QueriedNode, rule: Rule, category: Category): ScanOutcome {
         val text = q.view.text ?: q.view.desc
+        // 点击前确认前台仍是目标应用：CLICK_NODE 语义点击失败会回退坐标手势，前台已切走时会点到别的应用上（§5.40 D1）
+        if (!foregroundIs(pkg)) return ScanOutcome.NoHit(sawAdSignal)
         executor.execute(rule.action, q.node)
         delay(VERIFY_DELAY_MS)
         if (closed(pkg, q)) return ScanOutcome.Skipped(rule, text, category)
@@ -153,6 +157,15 @@ class SkipScanner(
         if (closed(pkg, q)) return ScanOutcome.Skipped(rule, text, category)
         synchronized(this) { failedTargets.add(t) }
         return ScanOutcome.NoHit(sawAdSignal)
+    }
+
+    private fun foregroundIs(pkg: String): Boolean {
+        val w = service.rootInActiveWindow ?: return false
+        return try {
+            w.packageName?.toString() == pkg
+        } finally {
+            NodeUtils.safeRecycle(w)
+        }
     }
 
     /** 窗口已切走 / 无窗口 / 节点已不存在或不可见 = 广告已关闭。 */

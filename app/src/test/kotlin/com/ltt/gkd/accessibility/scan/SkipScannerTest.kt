@@ -52,10 +52,11 @@ class SkipScannerTest {
         every { packageName } returns pkg
     }
 
-    private class Env(windowPkg: String = "com.example.ad") {
+    /** [windowPkgs]：每次读取前台窗口包名时依次返回（最后一个重复）。 */
+    private class Env(vararg windowPkgs: String = arrayOf("com.example.ad")) {
         val executor: ActionExecutor = mockk { coEvery { execute(any(), any(), any()) } returns true }
         val gesture: GestureSimulator = mockk { coEvery { tapAt(any<Rect>(), any()) } returns true }
-        val window: AccessibilityNodeInfo = mockk(relaxed = true) { every { packageName } returns windowPkg }
+        val window: AccessibilityNodeInfo = mockk(relaxed = true) { every { packageName } returnsMany windowPkgs.toList() }
         val service: AccessibilityService = mockk { every { rootInActiveWindow } returns window }
         var dfsRuns = 0
         val scanner = SkipScanner(service, executor, gesture) { _, _ -> dfsRuns++; emptyList() }
@@ -84,10 +85,21 @@ class SkipScannerTest {
 
     @Test
     fun `点击后窗口切走视为成功且不二次点击`() = runTest {
-        val e = Env(windowPkg = "com.other")
+        val e = Env(pkg, "com.other")
         val r = root(mapOf("跳过" to listOf(node("跳过", topRight, true, true))))
         val out = e.scanner.scan(r, pkg, listOf(skipRule), 300, W, H)
         assertTrue(out is ScanOutcome.Skipped)
+        coVerify(exactly = 0) { e.gesture.tapAt(any<Rect>(), any()) }
+    }
+
+    /** 审查：扫描期间用户切到别的应用，CLICK_NODE 的坐标兜底可能点到新应用上——点击前必须确认前台。 */
+    @Test
+    fun `点击前窗口已切走则不点击`() = runTest {
+        val e = Env("com.other")
+        val r = root(mapOf("跳过" to listOf(node("跳过", topRight))))
+        val out = e.scanner.scan(r, pkg, listOf(skipRule), 300, W, H)
+        assertTrue(out is ScanOutcome.NoHit)
+        coVerify(exactly = 0) { e.executor.execute(any(), any(), any()) }
         coVerify(exactly = 0) { e.gesture.tapAt(any<Rect>(), any()) }
     }
 
@@ -116,6 +128,17 @@ class SkipScannerTest {
         val r = root(emptyMap())
         e.scanner.scan(r, pkg, listOf(skipRule), 500, W, H)
         verify(exactly = 0) { r.findAccessibilityNodeInfosByText("5") }
+    }
+
+    /** 审查（G1 单轮 ≤150ms）：数字查询 9 次 IPC，只在开屏节拍做，事件触发的扫描只查跳过文案。 */
+    @Test
+    fun `非节拍扫描不查询数字`() = runTest {
+        val e = Env()
+        val r = root(emptyMap())
+        e.scanner.scan(r, pkg, listOf(skipRule), 1000, W, H, beat = false)
+        verify(exactly = 0) { r.findAccessibilityNodeInfosByText("5") }
+        e.scanner.scan(r, pkg, listOf(skipRule), 1000, W, H, beat = true)
+        verify(exactly = 1) { r.findAccessibilityNodeInfosByText("5") }
     }
 
     @Test

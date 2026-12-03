@@ -354,7 +354,10 @@ class WindowEventProcessor(
             val start = android.os.SystemClock.uptimeMillis()
             val q0 = FastQuery.queryCount
             val dm = service.resources.displayMetrics
-            val out = scanner.scan(root, r.pkg, rules, now - session.foregroundAt, dm.widthPixels, dm.heightPixels)
+            val out = scanner.scan(
+                root, r.pkg, rules, now - session.foregroundAt, dm.widthPixels, dm.heightPixels,
+                beat = r.trigger == "beat"
+            )
             val result = when (out) {
                 is ScanOutcome.Skipped -> "skipped cat=${out.category}"
                 is ScanOutcome.NoHit -> "no_hit ad=${out.adSignal}"
