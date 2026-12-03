@@ -101,21 +101,6 @@ object SkipOrchestrator {
         else -> IgnoreReason.NONE
     }
 
-    /**
-     * 是否为"空闲重入"（息屏/锁屏后回到前台）。
-     *
-     * 只信任窗口切换事件（onResume 必产生）；contentChanged 高频且不代表回前台，
-     * 复扫事件同样不会满足时长条件。
-     */
-    fun isIdleReentry(
-        pkg: String,
-        lastPkg: String?,
-        fromWindowState: Boolean,
-        now: Long,
-        foregroundAt: Long,
-        thresholdMs: Long
-    ): Boolean = pkg == lastPkg && fromWindowState && (now - foregroundAt) > thresholdMs
-
     /** 是否仍处于开屏窗口（窗口内且本次未成功跳过）。 */
     fun isInSplashWindow(now: Long, foregroundAt: Long, skipped: Boolean, windowMs: Long): Boolean =
         (now - foregroundAt) <= windowMs && !skipped

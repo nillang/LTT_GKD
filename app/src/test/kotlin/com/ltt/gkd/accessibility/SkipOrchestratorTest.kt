@@ -54,28 +54,6 @@ class SkipOrchestratorTest {
         )
     }
 
-    // ---------- 空闲重入 ----------
-
-    @Test
-    fun `同包名超阈值窗口事件视为空闲重入`() {
-        assertTrue(SkipOrchestrator.isIdleReentry("a", "a", true, 10_000L, 0L, 5_000L))
-    }
-
-    @Test
-    fun `包名变化不算空闲重入`() {
-        assertFalse(SkipOrchestrator.isIdleReentry("b", "a", true, 10_000L, 0L, 5_000L))
-    }
-
-    @Test
-    fun `内容变化事件不算空闲重入`() {
-        assertFalse(SkipOrchestrator.isIdleReentry("a", "a", false, 10_000L, 0L, 5_000L))
-    }
-
-    @Test
-    fun `未超过阈值不算空闲重入`() {
-        assertFalse(SkipOrchestrator.isIdleReentry("a", "a", true, 3_000L, 0L, 5_000L))
-    }
-
     // ---------- 开屏窗口 ----------
 
     @Test

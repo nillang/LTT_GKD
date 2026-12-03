@@ -15,7 +15,6 @@ import com.ltt.gkd.data.rule.MatchType
 import com.ltt.gkd.data.rule.Rule
 import com.ltt.gkd.data.rule.RuleEngine
 import com.ltt.gkd.data.rule.RuleRepository
-import com.ltt.gkd.data.rule.TextMatchGuard
 import com.ltt.gkd.gesture.GestureBounds
 import com.ltt.gkd.service.SkipAccessibilityService
 import com.ltt.gkd.util.AppLabelResolver
@@ -74,12 +73,8 @@ class AutomationSkipController(
     private val appLabelCache = ConcurrentHashMap<String, String>()
 
     @Volatile private var active = false
-    /**
-     * 开屏会话：新版开屏判定下与无障碍通道共用进程级会话（S4 接手不再重开窗口），
-     * 旧版每次激活各自一份（与原实现一致）。在 [activate] 时按开关选择。
-     */
-    @Volatile private var session = SplashSession(SPLASH_WINDOW_MS)
-    @Volatile private var newSplashLogic = false
+    /** 开屏会话：与无障碍通道共用进程级会话（S4 接手不再重开窗口）。 */
+    private val session = SplashSession.shared
     private val lastPkg get() = session.currentPkg
     private val pkgForegroundAt get() = session.foregroundAt
     private val skippedThisLaunch get() = session.skipped
@@ -102,8 +97,6 @@ class AutomationSkipController(
     fun activate() {
         if (active) return
         generation++
-        newSplashLogic = TextMatchGuard.newSplashLogic
-        session = if (newSplashLogic) SplashSession.shared else SplashSession(SPLASH_WINDOW_MS)
         contentThrottleAt.clear()
         engine.resetThrottle()
         active = true
@@ -140,14 +133,12 @@ class AutomationSkipController(
         val ignoreReason = SkipOrchestrator.ignoreReason(
             pkg, context.packageName, SkipOrchestrator.isSystemUi(pkg), whitelist.isWhitelisted(pkg)
         )
-        if (newSplashLogic) {
-            // 与主通道一致：临时浮层不改变前台；桌面/白名单/自身记为前台，回到原应用才算重新进入
-            if (SplashSession.isTransient(context, pkg)) return
-            if (ignoreReason != SkipOrchestrator.IgnoreReason.NONE &&
-                event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-            ) {
-                session.onEvent(pkg, fromWindowState = true, transient = false, now = System.currentTimeMillis())
-            }
+        // 与主通道一致：临时浮层不改变前台；桌面/白名单/自身记为前台，回到原应用才算重新进入
+        if (SplashSession.isTransient(context, pkg)) return
+        if (ignoreReason != SkipOrchestrator.IgnoreReason.NONE &&
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        ) {
+            session.onEvent(pkg, fromWindowState = true, transient = false, now = System.currentTimeMillis())
         }
         when (ignoreReason) {
             SkipOrchestrator.IgnoreReason.SELF -> return
@@ -186,26 +177,13 @@ class AutomationSkipController(
             return
         }
         val now = System.currentTimeMillis()
-        if (newSplashLogic) {
-            // 新版：只有真的换了应用才重开窗口
-            val from = lastPkg
-            if (session.onEvent(pkg, fromWindowState, transient = false, now = now)) {
-                engine.resetThrottle()
-                contentThrottleAt.clear()
-                launchStore.onOpened(resolveAppName(pkg), pkg)
-                Logger.i("event=splash_switch channel=s4 pkg=$pkg from=${from ?: "none"} ws=$fromWindowState")
-            }
-        } else if (pkg != lastPkg) {
+        // 只有真的换了应用才重开窗口
+        val from = lastPkg
+        if (session.onEvent(pkg, fromWindowState, transient = false, now = now)) {
             engine.resetThrottle()
-            session.restart(pkg, now)
             contentThrottleAt.clear()
             launchStore.onOpened(resolveAppName(pkg), pkg)
-            Logger.d("automation 切换到 $pkg")
-        } else if (fromWindowState && now - pkgForegroundAt > 30_000L) {
-            // 息屏/锁屏后回到前台：与主链路 §5.41 一致，重新进入开屏窗口
-            engine.resetThrottle()
-            session.restart(pkg, now)
-            Logger.i("automation 空闲重入 $pkg，重置开屏检测")
+            Logger.i("event=splash_switch channel=s4 pkg=$pkg from=${from ?: "none"} ws=$fromWindowState")
         }
         val inWindow = now - pkgForegroundAt <= SPLASH_WINDOW_MS && !skippedThisLaunch
         val candidates = engine.candidates(pkg, cls, now)

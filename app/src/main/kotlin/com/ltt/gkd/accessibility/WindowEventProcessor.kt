@@ -17,7 +17,6 @@ import com.ltt.gkd.data.rule.Rule
 import com.ltt.gkd.data.rule.RuleEngine
 import com.ltt.gkd.data.rule.RuleMatcher
 import com.ltt.gkd.data.rule.RuleRepository
-import com.ltt.gkd.data.rule.TextMatchGuard
 import com.ltt.gkd.util.AppLabelResolver
 import com.ltt.gkd.util.Logger
 import com.ltt.gkd.util.NodeUtils
@@ -72,11 +71,10 @@ class WindowEventProcessor(
     private val attemptInFlight = AtomicBoolean(false)
 
     /**
-     * 新版开屏判定（2026-12-03，设置页可切回旧逻辑）：构造时取快照，切换开关后下次服务重连生效。
-     * 新模式用进程级共享会话（重连不归零、与 S4 共用），旧模式每个实例各自一份（与原实现一致）。
+     * 开屏会话（2026-12-03）：进程级共享，无障碍重连不归零、与 S4 通道共用。
+     * 旧逻辑（按服务实例保存 + §5.41 空闲重入）已归档至 archive/legacy-splash-2026-12-03.zip。
      */
-    private val newSplashLogic = TextMatchGuard.newSplashLogic
-    private val session = if (newSplashLogic) SplashSession.shared else SplashSession(SPLASH_WINDOW_MS)
+    private val session = SplashSession.shared
 
     /** 前台切换代数：动作/OCR 提交前校验，防止旧事件把结果写到新一次启动上。 */
     private val launchGeneration get() = session.generation
@@ -118,13 +116,6 @@ class WindowEventProcessor(
          */
         private const val RESCAN_DELAY_MS = 1200L  // 开屏复扫延迟
         /**
-         * 空闲重入阈值（毫秒，§5.41 事件驱动解锁重置）：应用在前台停留超过该时长后再次产生
-         * TYPE_WINDOW_STATE_CHANGED，大概率是"息屏/锁屏后回到前台"（Activity onResume），
-         * 视为重新进入前台并重置开屏窗口——替代在 ColorOS 上被广播管控 SKIPPED 的 §5.34 广播路线。
-         * 阈值取 30s：覆盖常见息屏时长，同时避免应用内正常操作流（<30s 的窗口变化）被误判。
-         */
-        private const val IDLE_REENTRY_MS = 30_000L  // 空闲重入判定阈值
-        /**
          * 冷启动判定阈值（毫秒）：该应用距上次前台打开超过此时长视为冷启动（§5.38 B2）。
          * 冷启动保留高频 OCR（2s 节流，命中优先）；热启动（频繁切换）拉长 OCR 节流以省电，
          * 但仍保留窗口内至少一次兜底（不牺牲"热启动也可能弹广告"的场景，如哔哩哔哩）。
@@ -164,15 +155,30 @@ class WindowEventProcessor(
      * @param fromWindowState 是否由 TYPE_WINDOW_STATE_CHANGED 触发（§5.41：空闲重入判定
      *        只信任窗口切换事件——Activity onResume 必产生之；contentChanged 高频且不代表回前台）
      */
-    suspend fun handle(pkg: String?, cls: String?, fromWindowState: Boolean = false) { // 入口：处理事件
+    suspend fun handle(
+        pkg: String?,
+        cls: String?,
+        fromWindowState: Boolean = false,
+        trigger: String = if (fromWindowState) "ws" else "content"
+    ) { // 入口：处理事件
         // R-M5：并发事件直接丢弃（旧实现用大锁串行化，后续事件会排队并在锁外延迟后重复点击）。
         if (!attemptInFlight.compareAndSet(false, true)) { // 已有事件在处理
             pkg?.let { logSilent(it, "事件处理中，丢弃并发事件") } // 采样记录，避免刷屏
+            pkg?.let { traceScan(it, trigger, "dropped_inflight", 0L) } // 开屏计时追蹤
             return // 直接返回，保证单次开屏只执行一轮
         }
+        val traceStart = android.os.SystemClock.uptimeMillis() // 开屏计时追蹤：本轮耗时起点
         try { // 保证在飞标记一定释放
             // 锁只覆盖状态判断（包名切换/节流/候选筛选），节点匹配与 OCR 在锁外执行。
             val outcome = processEvent(pkg, cls, fromWindowState) // 处理事件（内部仅短锁）
+            pkg?.let {
+                val result = when {
+                    session.skipped && session.currentPkg == it -> "skipped"
+                    outcome != null -> "ocr"
+                    else -> "no_hit"
+                }
+                traceScan(it, trigger, result, android.os.SystemClock.uptimeMillis() - traceStart)
+            }
             // §5.38：OCR（截图 + MLKit 识别）在锁外执行；matchAndClick 内部有 inFlight 去重。
             if (outcome != null && pkg != null) { // 有 OCR 候选
                 val attempt = ocr.matchAndClick(
@@ -284,6 +290,17 @@ class WindowEventProcessor(
     }
 
     /**
+     * 开屏计时追蹤（2026-12-03，诊断"按钮已出现却晚 2 秒才点"）：只在本应用开屏窗口内记 I 级日志，
+     * 记录距切换的毫秒数、触发来源（ws/content/rescan）、本轮耗时与结果，平时不产生日志。
+     */
+    private fun traceScan(pkg: String, trigger: String, result: String, tookMs: Long) {
+        if (session.currentPkg != pkg) return
+        val dt = System.currentTimeMillis() - session.foregroundAt
+        if (dt > SPLASH_WINDOW_MS + RESCAN_DELAY_MS) return // 只追蹤开屏窗口（含最后一次复扫）
+        Logger.i("event=splash_scan pkg=$pkg dt=$dt trig=$trigger took=$tookMs result=$result")
+    }
+
+    /**
      * 新版开屏会话切换（调用方须持有 [lock]）；切换时记一条 I 级日志，便于真机核对每次窗口为何重开。
      *
      * @return 是否开启了新的开屏窗口
@@ -324,13 +341,11 @@ class WindowEventProcessor(
         val ignoreReason = SkipOrchestrator.ignoreReason(
             pkg, service.packageName, isSystemUi(pkg), whitelist.isWhitelisted(pkg)
         )
-        if (newSplashLogic) {
-            // 新版：输入法/状态栏等临时浮层既不扫描、也不改变"当前前台"（真机：百度输入法事件会重开抖音的开屏窗口）
-            if (SplashSession.isTransient(service, pkg)) return null
-            // 桌面/白名单/自身虽不扫描，但仍是"前台"：记录下来，回到原应用时才会被识别为重新进入（热启动开屏）
-            if (ignoreReason != SkipOrchestrator.IgnoreReason.NONE && fromWindowState) {
-                lock.withLock { switchSession(pkg, fromWindowState = true, System.currentTimeMillis()) }
-            }
+        // 输入法/状态栏等临时浮层既不扫描、也不改变"当前前台"（真机：百度输入法事件会重开抖音的开屏窗口）
+        if (SplashSession.isTransient(service, pkg)) return null
+        // 桌面/白名单/自身虽不扫描，但仍是"前台"：记录下来，回到原应用时才会被识别为重新进入（热启动开屏）
+        if (ignoreReason != SkipOrchestrator.IgnoreReason.NONE && fromWindowState) {
+            lock.withLock { switchSession(pkg, fromWindowState = true, System.currentTimeMillis()) }
         }
         // 自身窗口/系统 UI/白名单：纯判断，用 Orchestrator 统一短路（R-M11）
         when (ignoreReason) {
@@ -354,22 +369,8 @@ class WindowEventProcessor(
         val prevOpen = if (pkg != lastPkg) launchStore.lastOpenAt(pkg) else null // 该包名上一次打开时间
         // 短锁：只做纯内存状态判断与更新；节点匹配/OCR/delay/落盘全部在锁外
         val state = lock.withLock {
-            var switched = false // 是否发生前台切换
-            if (newSplashLogic) {
-                // 新版：只有真的换了应用才重开窗口（不再有"停留 30 秒后换页面 = 重新进入"）
-                switched = switchSession(pkg, fromWindowState, now)
-            } else {
-                val isIdleReentry = SkipOrchestrator.isIdleReentry(
-                    pkg, lastPkg, fromWindowState, now, pkgForegroundAt, IDLE_REENTRY_MS
-                ) // §5.41 空闲重入
-                if (pkg != lastPkg || isIdleReentry) { // 包名变化或空闲重入
-                    if (isIdleReentry) { // 空闲重入显式记录
-                        Logger.i("前台停留 ${(now - pkgForegroundAt) / 1000}s 后重入 $pkg，重置开屏检测（§5.41）")
-                    }
-                    session.restart(pkg, now) // 更新包名/前台时间、清"已跳过"、代数递增
-                    switched = true // 标记已切换
-                }
-            }
+            // 只有真的换了应用才重开窗口（不再有"停留 30 秒后换页面 = 重新进入"）
+            val switched = switchSession(pkg, fromWindowState, now) // 是否发生前台切换
             if (switched) {
                 engine.resetThrottle() // 重置规则引擎节流
                 ocr.resetThrottle() // 重置 OCR 按包名节流
@@ -667,7 +668,7 @@ class WindowEventProcessor(
                     return@launch // 不处理旧包
                 }
                 Logger.sampled("rescan:$pkg", SILENT_LOG_INTERVAL_MS, "开屏复扫 $pkg") // 采样记录复扫链
-                handle(pkg, cls) // 复用完整处理链路（自我短路/系统UI排除/白名单/一致性校验等全部护栏）
+                handle(pkg, cls, trigger = "rescan") // 复用完整处理链路（自我短路/系统UI排除/白名单/一致性校验等全部护栏）
             } catch (ce: CancellationException) { // 协程取消（服务销毁）
                 throw ce // 正常取消向上重抛，不吞取消语义
             } catch (t: Throwable) { // 审查 P0-#2：handle 抛出的任何异常都不能变成未捕获协程异常

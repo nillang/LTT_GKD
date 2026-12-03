@@ -20,12 +20,6 @@ object TextMatchGuard {
     /** 字面量匹配时节点文本的最大长度：广告按钮文案很短，超过则视为正文/标题不匹配。 */
     const val MAX_LABEL_LEN = 16
 
-    /**
-     * 新版开屏判定开关（2026-12-03，设置页可切回旧逻辑对比）。
-     * 开启时字面量多字符关键词走严格按钮文案判定，见 [isButtonLabel]。
-     */
-    @Volatile var newSplashLogic: Boolean = true
-
     /** 数字/空白/标点/符号：倒计时与分隔符（"5s | 跳过"、"跳过(3)"、"跳过 >"）。 */
     private val NOISE = Regex("[\\p{N}\\p{Z}\\s\\p{P}\\p{S}]")
 
@@ -70,8 +64,7 @@ object TextMatchGuard {
     fun matches(
         raw: CharSequence,
         target: MatchTarget,
-        patterns: List<Pattern> = emptyList(),
-        strict: Boolean = newSplashLogic
+        patterns: List<Pattern> = emptyList()
     ): Boolean {
         val s = raw.toString().trim() // 去空白
         if (s.isEmpty()) return false // 空文本不匹配
@@ -83,8 +76,7 @@ object TextMatchGuard {
             when {
                 k.isEmpty() -> false // 空关键词忽略
                 k.length == 1 -> s.equals(k, ignoreCase = ignoreCase) // 单字符：整段精确相等（防乘号误命中）
-                strict -> isButtonLabel(s, k, ignoreCase) // 多字符（新版）：严格按钮文案
-                else -> s.contains(k, ignoreCase = ignoreCase) // 多字符（旧版）：包含匹配
+                else -> isButtonLabel(s, k, ignoreCase) // 多字符：严格按钮文案（2026-12-03 取代包含匹配）
             }
         }
     }

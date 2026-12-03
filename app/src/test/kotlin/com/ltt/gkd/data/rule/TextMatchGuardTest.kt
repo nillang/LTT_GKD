@@ -12,8 +12,7 @@ class TextMatchGuardTest {
 
     private val skip = MatchTarget(text = listOf("跳过", "跳过广告", "Skip"))
 
-    private fun strict(text: String) = TextMatchGuard.matches(text, skip, strict = true)
-    private fun loose(text: String) = TextMatchGuard.matches(text, skip, strict = false)
+    private fun strict(text: String) = TextMatchGuard.matches(text, skip)
 
     @Test
     fun `常见跳过按钮文案全部命中`() {
@@ -36,15 +35,10 @@ class TextMatchGuardTest {
     }
 
     @Test
-    fun `宽松模式保持旧行为`() {
-        assertTrue(loose("新电脑为什么要跳过联网"))
-    }
-
-    @Test
     fun `单字符与长度护栏在严格模式下不变`() {
         val x = MatchTarget(text = listOf("×"))
-        assertTrue(TextMatchGuard.matches("×", x, strict = true))
-        assertFalse(TextMatchGuard.matches("6.18L×2", x, strict = true))
+        assertTrue(TextMatchGuard.matches("×", x))
+        assertFalse(TextMatchGuard.matches("6.18L×2", x))
         assertFalse(strict("跳过".repeat(9)))
     }
 }

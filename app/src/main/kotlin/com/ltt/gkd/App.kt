@@ -100,10 +100,6 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         com.ltt.gkd.service.WatchdogAlarm.schedule(this)
         // S4：无无障碍兜底通道编排（默认关闭；仅当开关开启 + a11y 未连接 + Shizuku 可用时接管）
         com.ltt.gkd.automation.AutomationCoordinator.start(this)
-        // 新版开屏判定开关 → 进程级标志（文本比对即时生效；开屏会话在服务重连 / S4 激活时取值）
-        appScope.launch {
-            settings.newSplashLogic.collect { com.ltt.gkd.data.rule.TextMatchGuard.newSplashLogic = it }
-        }
         appScope.launch { // 启动即检查一次（用户打开小狐即可发现服务未运行）
             ServiceWatchdog.checkOnce(this@App) // 复用周期任务的检查逻辑
             // 监听健康：开关判断已收敛进 check() 内部——开启则排程/重绑/告警，

@@ -45,12 +45,7 @@ class SettingsViewModel(
 
     /** S4 无无障碍兜底开关（UiAutomation + Shizuku，默认关）。 */
     val automationFallbackEnabled: Flow<Boolean> = settings.automationFallbackEnabled
-    val newSplashLogic: Flow<Boolean> = settings.newSplashLogic
 
-    /** 新版开屏判定开关：文本比对立即生效，开屏会话在下次无障碍重连 / S4 激活时生效。 */
-    fun setNewSplashLogic(enabled: Boolean) {
-        scope.launch { settings.setNewSplashLogic(enabled) }
-    }
 
     /** 设备 ID。 */
     val deviceId: Flow<String> = settings.deviceId

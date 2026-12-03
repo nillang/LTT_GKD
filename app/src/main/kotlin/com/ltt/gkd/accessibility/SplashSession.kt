@@ -16,7 +16,7 @@ import android.view.inputmethod.InputMethodManager
  * - 已有前台时，只认 TYPE_WINDOW_STATE_CHANGED 的切换，其他应用的内容变化事件（悬浮窗等）不算；
  * - 进程级共享实例 [shared]：无障碍重连、S4 接手都沿用同一会话。
  *
- * 旧模式下各通道各自 new 一个实例，行为与原实现一致。
+ * 旧逻辑已归档：archive/legacy-splash-2026-12-03.zip。
  */
 class SplashSession(private val windowMs: Long = SPLASH_WINDOW_MS) {
 
@@ -45,15 +45,6 @@ class SplashSession(private val windowMs: Long = SPLASH_WINDOW_MS) {
         skipped = false
         generation++
         return true
-    }
-
-    /** 旧逻辑兼容：强制以当前时间重开窗口（旧模式的"空闲重入"用）。 */
-    @Synchronized
-    fun restart(pkg: String, now: Long) {
-        currentPkg = pkg
-        foregroundAt = now
-        skipped = false
-        generation++
     }
 
     fun inWindow(now: Long): Boolean = currentPkg != null && now - foregroundAt <= windowMs && !skipped

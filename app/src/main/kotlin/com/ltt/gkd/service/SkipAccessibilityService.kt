@@ -350,7 +350,14 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> { // 内容变化：高频事件，按包名节流
                 val now = System.currentTimeMillis() // 当前时间戳
-                if (now - (contentThrottleAt[pkg] ?: 0L) < CONTENT_THROTTLE_MS) return // 节流窗口内，忽略本次
+                if (now - (contentThrottleAt[pkg] ?: 0L) < CONTENT_THROTTLE_MS) { // 节流窗口内，忽略本次
+                    // 开屏计时追蹤：窗口内被节流丢掉的内容变化也记下（判断按钮出现的事件是否被吞）
+                    val s = com.ltt.gkd.accessibility.SplashSession.shared
+                    if (s.currentPkg == pkg && s.inWindow(now)) {
+                        Logger.i("event=splash_scan pkg=$pkg dt=${now - s.foregroundAt} trig=content took=0 result=dropped_throttle")
+                    }
+                    return
+                }
                 contentThrottleAt[pkg] = now // 更新该包名上次处理时间
                 handleEvent(pkg, cls, fromWindowState = false) // 异步处理（内容变化不触发空闲重入）
             }
