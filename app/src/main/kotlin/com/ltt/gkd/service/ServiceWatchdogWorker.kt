@@ -247,6 +247,22 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
     }
 
     /**
+     * 离开敏感场景时的即时修复（2026-12-03，由 [FreezeProbe] 的空窗打点触发）。
+     *
+     * 真机实测：离开系统设置页后要再等约 8 秒才写回——敏感场景内被门控跳过的尝试同样占用了
+     * 8 秒节流窗口，离开后只能等下一轮轮询。门控跳过并未真正写入设置，不应让用户再等一整轮，
+     * 故本入口不占节流窗口；防"写回→被移除"循环仍由 A11yFixer 的自适应退避与 mutex 保证。
+     */
+    suspend fun fixOnSceneExit(ctx: Context) {
+        if (SkipAccessibilityService.instance != null) return // 已连上
+        if (!A11yFixer.hasSecureSettingsPermission(ctx)) return // 无直写权限交给原有通道
+        val startedAt = SystemClock.elapsedRealtime() // 单调时钟起点
+        val executed = A11yFixer.fixA11yService(ctx) // 写设置（内部仍走敏感门控与退避）
+        val connected = executed && awaitA11yConnected(startedAt, A11Y_CONFIRM_TIMEOUT_MS)
+        Logger.i("event=a11y_scene_exit_fix executed=$executed connected=$connected")
+    }
+
+    /**
      * 原子占用一次修复机会（S3：持久化 + CAS）。
      *
      * 原实现"读 lastFixAt → 判定 → 写 lastFixAt"三步非原子，多入口并发可双写 Secure 设置

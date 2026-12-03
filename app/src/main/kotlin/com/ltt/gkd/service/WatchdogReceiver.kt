@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
  *
  * 只做三件事，必须远小于广播超时（后台广播 60 秒）：
  * 1. 续排下次闹钟（先排期，保证链条不断）；
- * 2. 无障碍/通知监听"已启用但未连接"时走特权通道强制重绑；
+ * 2. 无障碍未连接（无论是否仍在启用列表）/ 通知监听"已启用但未连接"时走特权通道强制重绑；
  * 3. 补一次 WorkManager 排程（用户清缓存/升级后周期任务可能丢失）。
  *
  * 注意：进程刚被闹钟拉起时所有实例必然为空，给系统 15 秒自绑窗口，
@@ -53,8 +53,11 @@ class WatchdogReceiver : BroadcastReceiver() {
                 }
                 val uptimeMs = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
                 if (uptimeMs >= BIND_GRACE_MS) { // 进程已稳定，实例为空才是真掉绑
-                    if (a11yEnabled && SkipAccessibilityService.instance == null) {
-                        Logger.w("event=watchdog_alarm a11y=unbound action=fix")
+                    // 2026-11-30 修正：原条件要求"仍在启用列表"，而 vivo i管家是直接把本服务从列表删除，
+                    // 闹钟醒来后永远不修（路径 A 被漏掉）。与 checkOnce 口径对齐：实例不在就修，
+                    // 列表含/不含由 A11yFixer 内部分流到路径 B/A（路径 A 自带敏感场景门控与退避）。
+                    if (SkipAccessibilityService.instance == null) {
+                        Logger.w("event=watchdog_alarm a11y=unbound in_list=$a11yEnabled action=fix")
                         // 收敛到看门狗单一入口（审查 P0-#11）：带 8 秒节流 + 敏感场景门控 + 真实重绑确认
                         ServiceWatchdog.tryAutoFix(context, System.currentTimeMillis())
                     }

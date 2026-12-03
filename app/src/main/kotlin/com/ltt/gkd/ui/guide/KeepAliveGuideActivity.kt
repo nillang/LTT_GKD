@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ltt.gkd.App
 import com.ltt.gkd.notification.service.FoxNotificationListener
 import com.ltt.gkd.service.A11yFixer
+import com.ltt.gkd.service.FreezeProbe
 import com.ltt.gkd.service.SkipAccessibilityService
 import com.ltt.gkd.ui.health.ListenerHealthActivity
 import com.ltt.gkd.ui.theme.LTTGKDTheme
@@ -178,7 +179,11 @@ internal fun KeepAliveGuideScreen(
 
     val required = items.filter { !it.optional && it.status != GuideStatus.MANUAL }
     val passed = required.count { it.status == GuideStatus.OK }
-    val manualConfirmed = listOf("autostart", "recents").count { it in confirmedSet }
+    // vivo 多一项"后台高耗电"（无查询接口，靠手动确认 + FreezeProbe 实际行为纠正）
+    val manualKeys = remember {
+        listOfNotNull("autostart", "recents", FreezeProbe.MANUAL_KEY.takeIf { OemSettingsIntents.isVivo() })
+    }
+    val manualConfirmed = manualKeys.count { it in confirmedSet }
 
     Scaffold(
         topBar = {
@@ -201,10 +206,10 @@ internal fun KeepAliveGuideScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "核心项 $passed/${required.size} 已通过 · 手动项 $manualConfirmed/2 已确认",
+                "核心项 $passed/${required.size} 已通过 · 手动项 $manualConfirmed/${manualKeys.size} 已确认",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (passed == required.size && manualConfirmed == 2) MaterialTheme.colorScheme.primary
+                color = if (passed == required.size && manualConfirmed == manualKeys.size) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.error
             )
             Text(
@@ -335,11 +340,12 @@ private fun buildItems(context: Context, confirmed: Set<String>): List<GuideItem
     val batteryConfirmed = "battery" in confirmed // 厂商"不限制"未进 AOSP 白名单时由用户确认
     val autoStartConfirmed = "autostart" in confirmed
     val recentsConfirmed = "recents" in confirmed
+    val bgPowerConfirmed = FreezeProbe.MANUAL_KEY in confirmed
     val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
     val shizuku = A11yFixer.isShizukuAvailable()
     val usageAccess = ForegroundResolver.hasUsageAccess(context)
 
-    return listOf(
+    return listOfNotNull(
         GuideItem(
             title = "无障碍服务",
             detail = when {
@@ -406,6 +412,22 @@ private fun buildItems(context: Context, confirmed: Set<String>): List<GuideItem
             manualKey = "recents",
             confirmed = recentsConfirmed
         ),
+        // vivo 专属：未允许时无障碍被移除约 5 秒后进程即被冻结（2026-11-30 真机实证）
+        GuideItem(
+            title = "后台耗电管理（vivo）",
+            detail = if (bgPowerConfirmed) "已手动确认；若检测到仍被冻结会自动取消勾选"
+            else "请在 设置 → 电池 → 后台耗电管理 中把小狐设为「允许后台耗电」，否则断开后无法自动恢复；完成后勾选「我已设置」",
+            status = if (bgPowerConfirmed) GuideStatus.OK else GuideStatus.MANUAL,
+            actionLabel = "去设置",
+            action = {
+                if (!OemSettingsIntents.openBackgroundHighPower(context)) {
+                    OemSettingsIntents.openAppDetails(context)
+                    Toast.makeText(context, "未找到后台耗电管理页，请在 设置 → 电池 中查找", Toast.LENGTH_LONG).show()
+                }
+            },
+            manualKey = FreezeProbe.MANUAL_KEY,
+            confirmed = bgPowerConfirmed
+        ).takeIf { OemSettingsIntents.isVivo() },
         GuideItem(
             title = "使用情况访问（可选）",
             detail = if (usageAccess) "已授予：敏感界面内自动跳过无效修复，恢复更快"

@@ -63,6 +63,33 @@ object OemSettingsIntents {
         return false // 全部失败
     }
 
+    /** 是否 vivo / iQOO 机型（"后台高耗电"体检项与冻结提醒只对它们有意义）。 */
+    fun isVivo(): Boolean {
+        val identity = "${android.os.Build.MANUFACTURER} ${android.os.Build.BRAND}".lowercase()
+        return identity.contains("vivo") || identity.contains("iqoo")
+    }
+
+    /**
+     * 打开 vivo「后台高耗电」管理页（2026-12-03 真机 V2618A / Android 17 dumpsys 查得）。
+     *
+     * 未允许时，无障碍被 i管家移除后约 5 秒进程即被冻结，自愈全部停摆。
+     *
+     * @return true 表示已成功拉起某个设置页
+     */
+    fun openBackgroundHighPower(context: Context): Boolean {
+        val candidates = listOf(
+            Intent("com.iqoo.powersaving.battery.high.power.jump"), // 系统暴露的 action
+            Intent().setComponent(
+                ComponentName("com.iqoo.powersaving", "com.iqoo.powersaving.BackgroundHighUsageActivity")
+            ) // 显式组件备用
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(intent) }.isSuccess) return true
+        }
+        return false
+    }
+
     /** 打开本应用详情页（兜底入口，用户可继续找权限/耗电设置）。 */
     fun openAppDetails(context: Context): Boolean = runCatching {
         context.startActivity(

@@ -18,6 +18,7 @@ import com.ltt.gkd.ocr.OcrManager
 import com.ltt.gkd.data.prefs.SettingsStore
 import com.ltt.gkd.data.rule.RuleEngine
 import com.ltt.gkd.data.rule.RuleMatcher
+import com.ltt.gkd.util.ForegroundResolver
 import com.ltt.gkd.util.Logger
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -402,7 +403,12 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         KeepAliveOverlay.remove(this, keepAliveOverlayView) // §10.6 P2-2：移除 1px 悬浮窗（避免窗口泄漏）
         keepAliveOverlayView = null // 清空引用
         scope.cancel() // 取消服务作用域内所有协程
-        Logger.i("无障碍服务已断开") // 记录日志
+        // 2026-11-30：断开时记录前台包名——诊断包显示 430/588 次断开发生在敏感清单之外，
+        // 用真实分布补全 ProtectedScenes，减少"写回 → 再被 i管家移除"的无效拉锯。
+        // 保留"无障碍服务已断开"前缀，诊断统计按此文本计数。
+        val fgPkg = runCatching { ForegroundResolver.lastForeground(this) }.getOrNull() // 失败按未知
+        Logger.i("无障碍服务已断开 fg=${fgPkg ?: "unknown"}") // 记录日志
+        FreezeProbe.start(this) // 空窗期打点：解冻后能发现"被冻结过"（vivo 未允许后台高耗电）
         // 零延迟自愈：onUnbind 是唯一"当场知道"的掉绑信号，此时进程存活、特权通道可用。
         // 诊断包实证：写入 Secure 设置后系统 13~47ms 即重绑，而原路径最短也要等 8 秒轮询。
         // 路径 B（移除→加回）自己造成的断开必须跳过，否则会与 500ms 后的加回互相踩踏。
