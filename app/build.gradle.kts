@@ -205,10 +205,6 @@ dependencies {
     // 订阅自动更新（周期任务，系统调度，替代常驻前台服务）
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
-
-    // 调试
-    debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
-
     // 单元测试
     testImplementation("junit:junit:4.13.2")
     testImplementation("io.mockk:mockk:1.13.12")
