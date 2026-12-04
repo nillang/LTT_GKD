@@ -2,6 +2,7 @@ package com.ltt.gkd.accessibility
 
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
+import com.ltt.gkd.util.PackageTraits
 
 /**
  * 开屏会话（新版开屏判定，2026-12-03）。
@@ -80,11 +81,29 @@ class SplashSession(private val windowMs: Long = SPLASH_WINDOW_MS) {
 
         @Volatile private var imePackages: Set<String>? = null
 
-        /** 是否临时浮层：系统浮层前缀 + 当前已安装的所有输入法。 */
+        /**
+         * 是否临时浮层：系统浮层前缀 + 当前已安装的所有输入法；
+         * 新版跳过引擎下再加跨品牌通用判定（2026-12-04）：没有桌面图标且不是桌面程序。
+         */
         fun isTransient(context: Context, pkg: String): Boolean {
-            if (TRANSIENT_PREFIXES.any { pkg == it || pkg.startsWith("$it.") }) return true
             val imes = imePackages ?: loadImePackages(context).also { imePackages = it }
-            return pkg in imes
+            val generic = com.ltt.gkd.accessibility.scan.SkipEngineFlags.newEngine
+            // 前缀/输入法命中时不查包信息；通用判定才需要 PackageManager（有缓存）
+            if (transientBy(pkg, imes, hasLauncher = true, isHome = false, generic = false)) return true
+            if (!generic) return false
+            return transientBy(
+                pkg, imes,
+                hasLauncher = PackageTraits.hasLauncherEntry(context, pkg),
+                isHome = PackageTraits.isHome(context, pkg),
+                generic = true
+            )
+        }
+
+        /** 纯函数判定（单测覆盖）。 */
+        internal fun transientBy(pkg: String, imes: Set<String>, hasLauncher: Boolean, isHome: Boolean, generic: Boolean): Boolean {
+            if (TRANSIENT_PREFIXES.any { pkg == it || pkg.startsWith("$it.") }) return true
+            if (pkg in imes) return true
+            return generic && !hasLauncher && !isHome
         }
 
         private fun loadImePackages(context: Context): Set<String> = runCatching {

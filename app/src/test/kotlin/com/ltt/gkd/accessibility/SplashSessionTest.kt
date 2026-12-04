@@ -82,4 +82,25 @@ class SplashSessionTest {
         s.onEvent(launcher, true, false, 1)
         assertEquals(g + 1, s.generation)
     }
+
+    // ---------- 跨品牌临时浮层（2026-12-04）：没有桌面图标且不是桌面程序 = 系统浮层 ----------
+
+    @Test
+    fun `无桌面图标的系统组件按浮层处理`() {
+        // 小米控制中心、华为指纹浮层等，包名各不相同，但都没有桌面入口
+        assertTrue(SplashSession.transientBy("com.miui.controlcenter", emptySet(), hasLauncher = false, isHome = false, generic = true))
+    }
+
+    @Test
+    fun `桌面程序与普通应用不按浮层处理`() {
+        assertFalse(SplashSession.transientBy(launcher, emptySet(), hasLauncher = false, isHome = true, generic = true))
+        assertFalse(SplashSession.transientBy(aweme, emptySet(), hasLauncher = true, isHome = false, generic = true))
+    }
+
+    @Test
+    fun `关闭通用判定时只认前缀与输入法`() {
+        assertFalse(SplashSession.transientBy("com.miui.controlcenter", emptySet(), hasLauncher = false, isHome = false, generic = false))
+        assertTrue(SplashSession.transientBy("com.vivo.faceui", emptySet(), hasLauncher = true, isHome = false, generic = false))
+        assertTrue(SplashSession.transientBy("com.sohu.inputmethod", setOf("com.sohu.inputmethod"), hasLauncher = true, isHome = false, generic = false))
+    }
 }

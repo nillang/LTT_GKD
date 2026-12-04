@@ -32,6 +32,22 @@ class ProtectedScenesTest {
         assertTrue(ProtectedScenes.isProtected("com.vivo.wallet"))
     }
 
+    /** 2026-12-04 跨品牌：自动学会的应用在新版掉线恢复开启时视为敏感场景。 */
+    @Test
+    fun `学会的应用在新逻辑下属于敏感场景`() {
+        val old = com.ltt.gkd.service.RecoveryFlags.sceneSwitch
+        try {
+            ProtectedScenes.learned = setOf("com.miui.securitycenter")
+            com.ltt.gkd.service.RecoveryFlags.sceneSwitch = true
+            assertTrue(ProtectedScenes.isProtected("com.miui.securitycenter"))
+            com.ltt.gkd.service.RecoveryFlags.sceneSwitch = false
+            assertFalse(ProtectedScenes.isProtected("com.miui.securitycenter"))
+        } finally {
+            ProtectedScenes.learned = emptySet()
+            com.ltt.gkd.service.RecoveryFlags.sceneSwitch = old
+        }
+    }
+
     @Test
     fun `密码管理器属于敏感场景`() {
         assertTrue(ProtectedScenes.isProtected("com.x8bit.bitwarden"))

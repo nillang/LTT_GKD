@@ -42,7 +42,9 @@ data class NotificationRule(  // 通知过滤规则数据类
     val throttleMs: Long = 3000L,  // 同包名节流窗口（毫秒），0 = 不节流
     val keywords: List<String> = emptyList(),  // 标题/正文关键词（包含匹配），空 = 全部通知
     val caseInsensitive: Boolean = true,  // 关键词忽略大小写
-    val action: NotificationActionType = NotificationActionType.SILENCE  // 命中后的处理动作
+    val action: NotificationActionType = NotificationActionType.SILENCE,  // 命中后的处理动作
+    val channelNameKeywords: List<String> = emptyList(),  // 渠道显示名关键词（任一包含即满足），空 = 不限（跨品牌，2026-12-04）
+    val categories: List<String> = emptyList()  // Notification.category 白名单（如 promo），空 = 不限
 )
 
 /**

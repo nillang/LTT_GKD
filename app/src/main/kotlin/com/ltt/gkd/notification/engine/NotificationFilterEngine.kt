@@ -14,7 +14,9 @@ data class IncomingNotification(  // 到达通知快照数据类
     val packageName: String,  // 来源应用包名
     val channelId: String = "",  // 渠道 ID（Android 8+；低版本或无渠道为空）
     val title: String = "",  // 通知标题
-    val text: String = ""  // 通知正文
+    val text: String = "",  // 通知正文
+    val channelName: String = "",  // 渠道显示名（跨品牌通用信号，2026-12-04）
+    val category: String = ""  // Notification.category（标准分类：promo / recommendation / msg …）
 )
 
 /**
@@ -119,6 +121,18 @@ class NotificationFilterEngine {  // 通知过滤引擎类
          */
         private val MARKETING_CHANNELS = setOf("VPushChannel_0", "VPushChannel_4", "VPushChannel_6")
 
+        /** 跨品牌营销信号：渠道显示名关键词（预置规则 channelNameKeywords 同源）。 */
+        private val MARKETING_CHANNEL_NAME_WORDS = listOf("运营", "营销", "推广", "促销", "广告", "推荐", "精彩")
+
+        /** Android 标准通知分类中的营销类（Notification.CATEGORY_PROMO / CATEGORY_RECOMMENDATION）。 */
+        private val MARKETING_CATEGORIES = setOf("promo", "recommendation")
+
+        /** 通知是否来自营销来源（渠道 ID / 渠道名 / 标准分类任一）。 */
+        private fun isMarketingSource(incoming: IncomingNotification): Boolean =
+            incoming.channelId in MARKETING_CHANNELS ||
+                incoming.category in MARKETING_CATEGORIES ||
+                MARKETING_CHANNEL_NAME_WORDS.any { incoming.channelName.contains(it) }
+
         /**
          * 敏感应用硬豁免包名（§10.5 N2-a 任务③）：这些应用的**全部通知**永不参与过滤。
          *
@@ -143,7 +157,7 @@ class NotificationFilterEngine {  // 通知过滤引擎类
             if (incoming.packageName in EXEMPT_PACKAGES) return true  // 敏感应用全部豁免
             val hit = { kw: String -> incoming.title.contains(kw) || incoming.text.contains(kw) }  // 标题或正文包含
             if (GUARDRAIL_KEYWORDS.any(hit)) return true  // 强护栏
-            return incoming.channelId !in MARKETING_CHANNELS && WEAK_GUARDRAIL_KEYWORDS.any(hit)  // 弱护栏不护营销渠道
+            return !isMarketingSource(incoming) && WEAK_GUARDRAIL_KEYWORDS.any(hit)  // 弱护栏不护营销来源
         }
 
         /**
@@ -157,6 +171,10 @@ class NotificationFilterEngine {  // 通知过滤引擎类
             if (!rule.enabled) return false  // 禁用规则永不命中（evaluate 已过滤，此处双保险供直接调用方）
             if (rule.packageName.isNotEmpty() && rule.packageName != incoming.packageName) return false  // 规则限定包名且不一致
             if (rule.channelId.isNotEmpty() && rule.channelId != incoming.channelId) return false  // 规则限定渠道且不一致
+            if (rule.channelNameKeywords.isNotEmpty() &&
+                rule.channelNameKeywords.none { it.isNotBlank() && incoming.channelName.contains(it.trim()) }
+            ) return false  // 规则限定渠道名关键词且都不含
+            if (rule.categories.isNotEmpty() && incoming.category !in rule.categories) return false  // 规则限定标准分类且不符
             if (rule.keywords.isEmpty()) return true  // 无关键词 = 应用/渠道级全量匹配
             return rule.keywords.any { kw -> keywordHit(kw, rule.caseInsensitive, incoming) }  // 任一关键词命中
         }

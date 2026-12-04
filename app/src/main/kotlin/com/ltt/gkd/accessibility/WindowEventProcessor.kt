@@ -343,14 +343,37 @@ class WindowEventProcessor(
     }
 
     /** 新引擎：执行一轮扫描（调度器串行调用）。窗口根只在这里读取一次。 */
-    private suspend fun runScan(r: ScanRequest) {
+    private suspend fun runScan(r: ScanRequest) = try {
+        runScanInner(r)
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        Logger.w("event=splash_scan_error pkg=${r.pkg}", t) // 调度器吞掉异常，必须在此留痕
+    }
+
+    /** 安静返回点按"原因 + 包名"采样记录（2026-12-04：真机出现切换后零扫描，无从判断卡在哪）。 */
+    private fun scanSkip(pkg: String, why: String) {
+        val key = "$why:$pkg"
         val now = System.currentTimeMillis()
-        if (r.generation != launchGeneration || session.currentPkg != r.pkg || !session.inWindow(now)) return
-        val root = service.rootInActiveWindow ?: return
+        val last = scanSkipLoggedAt[key]
+        if (last != null && now - last < SILENT_LOG_INTERVAL_MS) return
+        scanSkipLoggedAt[key] = now
+        Logger.i("event=splash_scan_skip pkg=$pkg why=$why") // Logger.sampled 只在 verbose 输出，正式版需要 I 级
+    }
+
+    private val scanSkipLoggedAt = ConcurrentHashMap<String, Long>()
+
+    private suspend fun runScanInner(r: ScanRequest) {
+        val now = System.currentTimeMillis()
+        if (r.generation != launchGeneration) return scanSkip(r.pkg, "generation")
+        if (session.currentPkg != r.pkg) return scanSkip(r.pkg, "session=${session.currentPkg}")
+        if (!session.inWindow(now)) return scanSkip(r.pkg, "out_of_window")
+        val root = service.rootInActiveWindow ?: return scanSkip(r.pkg, "no_root")
         try {
-            if (root.packageName?.toString() != r.pkg) return // 窗口尚未稳定到目标应用：交给下一个事件/节拍
+            val rootPkg = root.packageName?.toString()
+            if (rootPkg != r.pkg) return scanSkip(r.pkg, "root=$rootPkg") // 窗口尚未稳定到目标应用：交给下一个事件/节拍
             val rules = SkipOrchestrator.effectiveCandidates(engine.candidates(r.pkg, r.cls, now), true)
-            if (rules.isEmpty()) return
+            if (rules.isEmpty()) return scanSkip(r.pkg, "no_rules")
             val start = android.os.SystemClock.uptimeMillis()
             val q0 = FastQuery.queryCount
             val dm = service.resources.displayMetrics

@@ -1,9 +1,7 @@
 package com.ltt.gkd.notification.service
 
-import android.app.NotificationChannel
 import android.content.ComponentName
 import android.content.Context
-import android.os.Build
 import android.service.notification.NotificationListenerService
 import androidx.core.app.NotificationManagerCompat
 import android.service.notification.StatusBarNotification
@@ -199,7 +197,9 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
         title = sbn.notification?.extras  // 取通知 extras
             ?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: "",  // 标题（可能空）
         text = sbn.notification?.extras  // 取通知 extras
-            ?.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() ?: ""  // 正文（可能空）
+            ?.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() ?: "",  // 正文（可能空）
+        channelName = resolveChannelName(sbn.packageName ?: "", sbn.notification?.channelId ?: "", sbn.key),  // 渠道显示名
+        category = sbn.notification?.category ?: ""  // 标准通知分类
     )
 
     @Volatile private var lastSweepAt = -SWEEP_MIN_GAP_MS  // 上次补扫（elapsedRealtime）
@@ -271,7 +271,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
                 appName = resolveAppName(incoming.packageName),  // 应用显示名（缓存优先）
                 packageName = incoming.packageName,  // 包名
                 channelId = incoming.channelId,  // 渠道 ID
-                channelName = resolveChannelName(incoming.packageName, incoming.channelId),  // 渠道显示名（缓存优先）
+                channelName = incoming.channelName,  // 渠道显示名（解析时已取）
                 title = incoming.title.take(200),  // 标题（本地保存，截断 200 防异常超长）
                 text = incoming.text.take(500),  // 正文（本地保存，截断 500 防异常超长）
                 action = actionStr,  // 处理结果动作
@@ -314,7 +314,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
                 appName = resolveAppName(incoming.packageName),  // 应用显示名
                 packageName = incoming.packageName,  // 包名
                 channelId = incoming.channelId,  // 渠道 ID
-                channelName = resolveChannelName(incoming.packageName, incoming.channelId),  // 渠道显示名
+                channelName = incoming.channelName,  // 渠道显示名（解析时已取）
                 title = incoming.title.take(200),  // 标题截断
                 text = incoming.text.take(500),  // 正文截断
                 action = NotificationStore.ACTION_PASSED,  // 动作 = 放行
@@ -328,21 +328,25 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
     private fun resolveAppName(pkg: String): String = AppLabelResolver.resolve(packageManager, pkg, appLabelCache)  // 复用公共应用名解析器（§5.51）
 
     /** 解析渠道显示名（缓存优先；无渠道或查询失败返回空串）。 */
-    private fun resolveChannelName(pkg: String, channelId: String): String {  // 解析渠道名方法
+    /**
+     * 渠道显示名。
+     *
+     * 2026-12-04 修正：原实现调用 NotificationManager.getNotificationChannel(pkg, channelId)，
+     * 该重载的参数实为"本应用的渠道 ID + 会话 ID"，查不到他应用渠道，恒返回空串。
+     * 监听服务取他应用渠道的正规途径是 Ranking.getChannel()（API 26+），按通知 key 查询。
+     * 取不到时不缓存空串，下一条同渠道通知再试。
+     */
+    private fun resolveChannelName(pkg: String, channelId: String, sbnKey: String?): String {  // 解析渠道名方法
         if (channelId.isEmpty()) return ""  // 无渠道直接空串
-        val key = "$pkg|$channelId"  // 缓存键：包名+渠道 ID
-        return channelNameCache.getOrPut(key) {  // 缓存优先
-            runCatching {  // 查询兜底
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager  // 通知管理器
-                // 跨包渠道查询 (package, channelId) 是 API 30+；低版本拿不到其他应用渠道名，返回空串即可
-                val channel: NotificationChannel? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    nm.getNotificationChannel(pkg, channelId)
-                } else {
-                    null
-                }
-                channel?.name?.toString() ?: ""  // 渠道名，无则空串
-            }.getOrDefault("")  // 查询异常回退空串
-        }
+        val cacheKey = "$pkg|$channelId"  // 缓存键：包名+渠道 ID
+        channelNameCache[cacheKey]?.let { return it }  // 缓存优先
+        if (sbnKey == null) return ""
+        val name = runCatching {  // 查询兜底
+            val ranking = NotificationListenerService.Ranking()
+            if (currentRanking?.getRanking(sbnKey, ranking) == true) ranking.channel?.name?.toString().orEmpty() else ""
+        }.getOrDefault("")  // 查询异常回退空串
+        if (name.isNotEmpty()) channelNameCache[cacheKey] = name
+        return name
     }
 
     companion object {  // 静态成员：运行实例与权限状态检测（UI/看门狗共用）

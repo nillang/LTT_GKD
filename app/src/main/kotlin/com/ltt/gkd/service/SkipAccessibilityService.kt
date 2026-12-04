@@ -419,6 +419,8 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         // 保留"无障碍服务已断开"前缀，诊断统计按此文本计数。
         val fgPkg = runCatching { ForegroundResolver.lastForeground(this) }.getOrNull() // 失败按未知
         Logger.i("无障碍服务已断开 fg=${fgPkg ?: "unknown"}") // 记录日志
+        // 跨品牌自动学习（2026-12-04）：须在立即修复写回之前读启用列表，才能判断是否"被移除"
+        runCatching { LearnedScenes.onDisconnected(this, fgPkg) }.onFailure { Logger.w("场景学习失败", it) }
         FreezeProbe.start(this) // 空窗期打点：解冻后能发现"被冻结过"（vivo 未允许后台高耗电）
         // 零延迟自愈：onUnbind 是唯一"当场知道"的掉绑信号，此时进程存活、特权通道可用。
         // 诊断包实证：写入 Secure 设置后系统 13~47ms 即重绑，而原路径最短也要等 8 秒轮询。

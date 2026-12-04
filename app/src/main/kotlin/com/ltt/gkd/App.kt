@@ -104,6 +104,8 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         appScope.launch {
             settings.newSkipEngine.collect { com.ltt.gkd.accessibility.scan.SkipEngineFlags.newEngine = it }
         }
+        // 跨品牌自动学习的敏感场景：载入并发布到 ProtectedScenes（2026-12-04）
+        com.ltt.gkd.service.LearnedScenes.init(this)
         // 新版掉线恢复开关 → 进程级快照（FreezeProbe 每次打点读取，即时生效）
         appScope.launch {
             settings.sceneSwitchRecovery.collect { com.ltt.gkd.service.RecoveryFlags.sceneSwitch = it }

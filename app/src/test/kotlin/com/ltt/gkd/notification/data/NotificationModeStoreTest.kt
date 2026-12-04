@@ -67,7 +67,9 @@ class NotificationModeStoreTest {
                 assertTrue("规则 id 不能为空", r.id.isNotBlank())
                 assertTrue("规则 name 不能为空: ${r.id}", r.name.isNotBlank())
                 assertTrue("规则优先级不得为负: ${r.id}", r.priority >= 0)
-                assertTrue("规则关键词列表不能为 null: ${r.id}", r.keywords.isNotEmpty() || r.channelId.isNotEmpty() || r.packageName.isNotEmpty())
+                // 预置规则不得无条件全拦：至少限定一项（关键词/渠道/包名/渠道名/标准分类）
+                assertTrue("规则关键词列表不能为 null: ${r.id}", r.keywords.isNotEmpty() || r.channelId.isNotEmpty() || r.packageName.isNotEmpty() ||
+                    r.channelNameKeywords.isNotEmpty() || r.categories.isNotEmpty())
                 // 渠道 ID 既可能是纯数字（小黑盒 109361），也可能是字符串（CONTENT / content_recommend），只校验非空白
                 if (r.channelId.isNotEmpty()) assertTrue("渠道 ID 不能是空白: ${r.id}", r.channelId.isNotBlank())
             }
@@ -173,6 +175,21 @@ class NotificationModeStoreTest {
             val rules = store.assemble(mode, emptyList())
             assertNull("$mode 系统消息", engine.evaluate(rules, vivo("VPushChannel_1", "欠费提醒")))
             assertNull("$mode 即时消息", engine.evaluate(rules, vivo("VPushChannel_2", "你有一条新消息")))
+        }
+    }
+
+    /** 跨品牌：渠道 ID 未知（小米/华为/三星等），只凭渠道名或标准分类识别营销。 */
+    @Test
+    fun `三个模式都按渠道名与标准分类静默营销`() {
+        fun other(channelName: String = "", category: String = "") =
+            IncomingNotification(packageName = "com.any.app", channelId = "unknown_id", title = "普通内容", channelName = channelName, category = category)
+        for (mode in listOf("smart", "standard", "strict")) {
+            val rules = store.assemble(mode, emptyList())
+            assertNotNull("$mode 运营", engine.evaluate(rules, other(channelName = "运营消息")))
+            assertNotNull("$mode 营销", engine.evaluate(rules, other(channelName = "营销推送")))
+            assertNotNull("$mode promo", engine.evaluate(rules, other(category = "promo")))
+            assertNull("$mode 系统", engine.evaluate(rules, other(channelName = "系统消息")))
+            assertNull("$mode 聊天", engine.evaluate(rules, other(channelName = "新消息通知", category = "msg")))
         }
     }
 
