@@ -112,6 +112,7 @@ fun SettingsScreen( // 设置主组件
     val keepAliveAlways by vm.keepAliveAlways.collectAsState(initial = false) // 常驻保活开关（§5.59 P2，默认关）
     val automationFallback by vm.automationFallbackEnabled.collectAsState(initial = false) // S4 无无障碍兜底（默认关）
     val newSkipEngine by vm.newSkipEngine.collectAsState(initial = true) // 新版跳过引擎（默认开）
+    val sceneSwitchRecovery by vm.sceneSwitchRecovery.collectAsState(initial = true) // 新版掉线恢复（默认开）
     val deviceId by vm.deviceId.collectAsState(initial = "") // 设备 ID
     val verboseLog by vm.logEnabled.collectAsState(initial = false) // 详细日志（V/D）
 
@@ -373,6 +374,19 @@ fun SettingsScreen( // 设置主组件
                         )
                     }
                     Switch(checked = newSkipEngine, onCheckedChange = { vm.setNewSkipEngine(it) })
+                }
+                CardDivider() // 分隔线（新版跳过引擎 / 新版掉线恢复）
+                Row(verticalAlignment = Alignment.CenterVertically) { // 新版掉线恢复开关行（默认开启）
+                    Column(Modifier.weight(1f)) { // 文本列
+                        Text("新版掉线恢复", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "无障碍被系统移除后，只要切到其他应用就立即恢复，不再等待退避。" +
+                                "关闭即回到旧逻辑（只在离开设置/银行等页面时立即恢复）",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = sceneSwitchRecovery, onCheckedChange = { vm.setSceneSwitchRecovery(it) })
                 }
             }
         }

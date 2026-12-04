@@ -23,6 +23,15 @@ class ProtectedScenesTest {
         assertTrue(ProtectedScenes.isProtected("com.unionpay"))
     }
 
+    /** 2026-12-04：i管家内置 acc_ctrl_config.json 的监控应用 + vivo 钱包（实测必删）。 */
+    @Test
+    fun `i管家监控应用与vivo钱包属于敏感场景`() {
+        assertTrue(ProtectedScenes.isProtected("com.vivo.safecenter"))
+        assertTrue(ProtectedScenes.isProtected("com.iqoo.secure"))
+        assertTrue(ProtectedScenes.isProtected("com.iqoo.fileutils"))
+        assertTrue(ProtectedScenes.isProtected("com.vivo.wallet"))
+    }
+
     @Test
     fun `密码管理器属于敏感场景`() {
         assertTrue(ProtectedScenes.isProtected("com.x8bit.bitwarden"))

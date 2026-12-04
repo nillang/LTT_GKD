@@ -173,6 +173,15 @@ object A11yFixer { // 自恢复工具对象
         return rapid // 放行
     }
 
+    /** 清零退避档位与敏感场景跳过计数（换前台场景时调用，2026-12-04）。 */
+    fun resetBackoff(context: Context) {
+        context.getSharedPreferences(FIX_PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_LAST_FIX_AT, 0L)
+            .putInt(KEY_PATH_A_RAPID, 0)
+            .putInt(KEY_PROTECTED_SKIPS, 0)
+            .apply()
+    }
+
     /**
      * 通过 Shizuku 以 shell 身份执行一条命令（§5.64）。
      *

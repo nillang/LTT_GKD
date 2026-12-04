@@ -52,6 +52,13 @@ class SettingsViewModel(
         scope.launch { settings.setNewSkipEngine(enabled) }
     }
 
+    /** 新版掉线恢复开关：即时生效。 */
+    val sceneSwitchRecovery: Flow<Boolean> = settings.sceneSwitchRecovery
+
+    fun setSceneSwitchRecovery(enabled: Boolean) {
+        scope.launch { settings.setSceneSwitchRecovery(enabled) }
+    }
+
 
     /** 设备 ID。 */
     val deviceId: Flow<String> = settings.deviceId

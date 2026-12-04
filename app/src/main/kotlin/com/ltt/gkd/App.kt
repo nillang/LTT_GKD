@@ -104,6 +104,10 @@ class App : Application() { // 继承 Application，作为整个应用的全局�
         appScope.launch {
             settings.newSkipEngine.collect { com.ltt.gkd.accessibility.scan.SkipEngineFlags.newEngine = it }
         }
+        // 新版掉线恢复开关 → 进程级快照（FreezeProbe 每次打点读取，即时生效）
+        appScope.launch {
+            settings.sceneSwitchRecovery.collect { com.ltt.gkd.service.RecoveryFlags.sceneSwitch = it }
+        }
         appScope.launch { // 启动即检查一次（用户打开小狐即可发现服务未运行）
             ServiceWatchdog.checkOnce(this@App) // 复用周期任务的检查逻辑
             // 监听健康：开关判断已收敛进 check() 内部——开启则排程/重绑/告警，

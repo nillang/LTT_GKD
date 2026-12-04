@@ -27,6 +27,11 @@ object ProtectedScenes {
         "com.android.packageinstaller",
         "com.vivo.permissionmanager",
         "com.vivo.settings",
+        // 2026-12-04：i管家内置 acc_ctrl_config.json 的监控应用；vivo 钱包属支付应用（实测进入即移除）
+        "com.vivo.safecenter",
+        "com.iqoo.secure",
+        "com.iqoo.fileutils",
+        "com.vivo.wallet",
         // 银行（工/建/农/中/交/光大/招商/浦发/中信/平安/兴业/邮储）
         "com.icbc",
         "com.chinamworld.main",

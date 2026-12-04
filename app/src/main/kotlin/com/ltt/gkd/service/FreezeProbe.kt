@@ -26,8 +26,8 @@ import kotlinx.coroutines.launch
  * - 进程被冻结时系统仍在运行，uptime 照常前进，解冻后会看到远大于 1 秒的间隔；
  * - 深度休眠时 uptime 同样停止，不会被误判为冻结（这是不用 elapsedRealtime 的原因）。
  *
- * 同一打点顺带做"离开敏感场景即修复"：前台从敏感场景切到非敏感场景的那一秒，
- * 立即调用 [ServiceWatchdog.fixOnSceneExit]，不必等保活轮询的 8 秒周期。
+ * 同一打点顺带做"换场景即修复"：前台切到非敏感应用的那一秒（判定见 [shouldFixOnSwitch]），
+ * 立即调用 [ServiceWatchdog.fixOnSceneExit]，不必等保活轮询的 8 秒周期或退避档位。
  *
  * 只在空窗期运行（无障碍恢复或超时即退出），平时零开销。
  */
@@ -48,6 +48,19 @@ object FreezeProbe {
     internal fun isFrozenGap(prevUptime: Long, nowUptime: Long): Boolean =
         nowUptime - prevUptime > FROZEN_GAP_MS
 
+    /**
+     * 纯函数：前台从 [prev] 切到 [now] 时是否立即写回（单测覆盖）。
+     *
+     * 旧逻辑：只在离开静态敏感清单时写回。
+     * 新逻辑（[sceneSwitch]，2026-12-04）：i管家只在监控应用/支付应用处于前台时移除小狐，
+     * 换到任一非敏感应用即说明触发条件已消失，立即写回；同一应用内仍走原退避，避免反复对抗。
+     */
+    internal fun shouldFixOnSwitch(prev: String?, now: String?, sceneSwitch: Boolean): Boolean {
+        if (ProtectedScenes.isProtected(now)) return false
+        if (ProtectedScenes.isProtected(prev)) return true
+        return sceneSwitch && now != null && now != prev
+    }
+
     /** 无障碍掉绑时调用；在应用级作用域运行，不随服务作用域取消。 */
     fun start(context: Context) {
         if (!running.compareAndSet(false, true)) return
@@ -57,7 +70,7 @@ object FreezeProbe {
                 val begin = SystemClock.uptimeMillis()
                 var prev = begin
                 var frozenReported = false // 一次空窗只报一次冻结
-                var wasProtected = isProtectedForeground(appContext)
+                var lastPkg = foreground(appContext)
                 while (SkipAccessibilityService.instance == null && prev - begin < MAX_PROBE_MS) {
                     delay(TICK_MS)
                     val now = SystemClock.uptimeMillis()
@@ -66,12 +79,13 @@ object FreezeProbe {
                         onFrozen(appContext, now - prev)
                     }
                     prev = now
-                    val protectedNow = isProtectedForeground(appContext)
-                    if (wasProtected && !protectedNow) { // 刚离开敏感场景：立即写回
-                        ServiceWatchdog.fixOnSceneExit(appContext)
+                    val pkg = foreground(appContext)
+                    val sceneSwitch = RecoveryFlags.sceneSwitch
+                    if (shouldFixOnSwitch(lastPkg, pkg, sceneSwitch)) { // 触发场景已消失：立即写回
+                        ServiceWatchdog.fixOnSceneExit(appContext, from = lastPkg, to = pkg, resetBackoff = sceneSwitch)
                         prev = SystemClock.uptimeMillis() // 修复最多等 2 秒确认，重置起点避免误判冻结
                     }
-                    wasProtected = protectedNow
+                    lastPkg = pkg
                 }
             } finally {
                 running.set(false)
@@ -79,8 +93,8 @@ object FreezeProbe {
         }
     }
 
-    private fun isProtectedForeground(context: Context): Boolean =
-        ProtectedScenes.isProtected(runCatching { ForegroundResolver.lastForeground(context) }.getOrNull())
+    private fun foreground(context: Context): String? =
+        runCatching { ForegroundResolver.lastForeground(context) }.getOrNull()
 
     /** 疑似冻结：记日志；vivo 上撤销"后台高耗电"手动确认并提醒用户。 */
     private suspend fun onFrozen(context: Context, gapMs: Long) {
