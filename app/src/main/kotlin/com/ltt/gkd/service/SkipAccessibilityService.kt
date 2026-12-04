@@ -2,7 +2,6 @@ package com.ltt.gkd.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.BroadcastReceiver
-import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,10 +13,8 @@ import com.ltt.gkd.R
 import com.ltt.gkd.accessibility.WindowEventProcessor
 import com.ltt.gkd.action.ActionExecutor
 import com.ltt.gkd.gesture.GestureSimulator
-import com.ltt.gkd.ocr.OcrManager
 import com.ltt.gkd.data.prefs.SettingsStore
 import com.ltt.gkd.data.rule.RuleEngine
-import com.ltt.gkd.data.rule.RuleMatcher
 import com.ltt.gkd.util.ForegroundResolver
 import com.ltt.gkd.util.Logger
 import java.util.concurrent.ConcurrentHashMap
@@ -42,7 +39,7 @@ import kotlinx.coroutines.launch
  *
  * - 接收系统事件 → 委托 [processor] 处理
  * - 服务自身的生命周期管理：连接时初始化组件，断开时清理
- * - 业务逻辑（规则匹配/OCR/手势）位于 [com.ltt.gkd.accessibility]、[com.ltt.gkd.action]、[com.ltt.gkd.gesture]、[com.ltt.gkd.ocr] 包
+ * - 业务逻辑（规则匹配/手势）位于 [com.ltt.gkd.accessibility]、[com.ltt.gkd.action]、[com.ltt.gkd.gesture] 包
  */
 class SkipAccessibilityService : AccessibilityService() { // 继承 AccessibilityService 实现
 
@@ -126,10 +123,8 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
 
     /** 新建服务作用域（onServiceConnected 发现旧作用域已取消时替换）。 */
     private fun newScope() = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    // 窗口事件处理器：负责将系统事件分发到规则匹配/OCR/手势执行
+    // 窗口事件处理器：负责将系统事件分发到开屏扫描与 ID 规则
     private lateinit var processor: WindowEventProcessor // 延迟初始化的事件处理器
-    // OCR 管理器，惰性关闭；可能为 null（设备不支持时）
-    private var ocr: OcrManager? = null // OCR 管理器引用
     /**
      * 业务组件是否就绪。
      *
@@ -197,19 +192,6 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         }
     }
 
-    /**
-     * 内存压力回调（§5.63）。
-     *
-     * 实测进程 PSS 165MB / SwapPss 99MB，11-15 曾因 LOW_MEMORY 被系统击杀。
-     * ML Kit 识别器常驻是主要可回收项：收到内存压力即提前 close，下次 OCR 按需重建，
-     * 用几百毫秒的重建代价换进程存活（跳广告服务活着比单次 OCR 快更重要）。
-     */
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) { // 运行中低内存及更严重的等级
-            ocr?.releaseIdleRecognizer("onTrimMemory=$level") // 提前释放识别器
-        }
-    }
 
     /**
      * 构建前台常驻通知。
@@ -294,20 +276,14 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
             if (disabledIds.isEmpty()) rules else rules.filter { it.id !in disabledIds } // 禁用列表空则原样，否则过滤
         }.stateIn(scope, SharingStarted.Eagerly, emptyList()) // 转 StateFlow，Eagerly 立即启动
         val engine = RuleEngine(rulesSource) // 构造规则引擎
-        val matcher = RuleMatcher() // 构造规则匹配器
         val gesture = GestureSimulator(this) // 构造手势模拟器
         val executor = ActionExecutor(this, gesture) // 构造动作执行器
-        val ocrManager = OcrManager(this, gesture) // 构造 OCR 管理器
-        ocr = ocrManager // 保存到字段
         val whitelist = app.whitelist // 取出白名单存储
 
         processor = WindowEventProcessor( // 装配事件处理器
             service = this, // 服务实例
-            repo = repo, // 规则仓库
             engine = engine, // 规则引擎
-            matcher = matcher, // 匹配器
             executor = executor, // 动作执行器
-            ocr = ocrManager, // OCR 管理器
             settings = settings, // 设置
             whitelist = whitelist, // 白名单
             history = app.history, // 跳过历史
@@ -352,8 +328,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
                 val now = System.currentTimeMillis() // 当前时间戳
                 // 新引擎：开屏窗口内不节流——调度器以 120ms 间隔合并请求，按钮出现的那个事件不能被吞掉
                 val splash = com.ltt.gkd.accessibility.SplashSession.shared
-                val inSplash = com.ltt.gkd.accessibility.scan.SkipEngineFlags.newEngine &&
-                    splash.currentPkg == pkg && splash.inWindow(now)
+                val inSplash = splash.currentPkg == pkg && splash.inWindow(now)
                 if (!inSplash && now - (contentThrottleAt[pkg] ?: 0L) < CONTENT_THROTTLE_MS) { // 节流窗口内，忽略本次
                     // 开屏计时追蹤：窗口内被节流丢掉的内容变化也记下（判断按钮出现的事件是否被吞）
                     val s = com.ltt.gkd.accessibility.SplashSession.shared
@@ -410,7 +385,6 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         if (instance === this) instance = null // 只清自己的引用
         if (instance == null) _connected.value = false // 通知 UI 重新以系统设置判断状态（新实例在场则保持 true）
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) } // 清理前台通知
-        runCatching { ocr?.close() } // 关闭 OCR 资源，忽略异常
         KeepAliveOverlay.remove(this, keepAliveOverlayView) // §10.6 P2-2：移除 1px 悬浮窗（避免窗口泄漏）
         keepAliveOverlayView = null // 清空引用
         scope.cancel() // 取消服务作用域内所有协程

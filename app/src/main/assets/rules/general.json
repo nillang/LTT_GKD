@@ -24,28 +24,6 @@
         "type": "CLICK_NODE",
         "delayMs": 0
       }
-    },
-    {
-      "id": "universal_ocr_splash",
-      "name": "通用开屏 OCR 兜底",
-      "packageName": "",
-      "priority": 1,
-      "throttleMs": 5000,
-      "match": {
-        "type": "OCR",
-        "text": [
-          "跳过",
-          "跳过广告",
-          "Skip",
-          "skip"
-        ],
-        "regex": false,
-        "caseInsensitive": true
-      },
-      "action": {
-        "type": "GESTURE_TAP",
-        "delayMs": 0
-      }
     }
   ]
 }

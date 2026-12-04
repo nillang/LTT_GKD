@@ -350,7 +350,7 @@ fun RuleEditScreen( // 规则编辑主组件
                         )
                         FieldLabel("匹配类型") // 字段标签
                         ChipRow { // 匹配类型 Chip 行
-                            MatchType.values().forEach { mt -> // 遍历所有匹配类型
+                            MatchType.values().filter { it != MatchType.OCR }.forEach { mt -> // 遍历可用匹配类型（OCR 已停用）
                                 FilterChip( // 筛选 Chip
                                     selected = matchType == mt, // 是否选中
                                     onClick = { matchType = mt }, // 点击切换
@@ -538,7 +538,7 @@ private fun matchLabel(mt: MatchType): String = when (mt) { // 匹配类型转�
     MatchType.TEXT -> "文本" // 文本
     MatchType.DESC -> "描述" // 描述
     MatchType.ID -> "ViewID" // ViewID
-    MatchType.OCR -> "OCR" // OCR
+    MatchType.OCR -> "OCR（已停用）" // 规则模型保留该类型以兼容旧订阅，引擎不再执行
 }
 
 /** 把表单字段组装成 Rule。 */

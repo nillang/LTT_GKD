@@ -63,11 +63,11 @@ object ProtectedScenes {
      */
     fun isProtected(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
-        if (com.ltt.gkd.service.RecoveryFlags.sceneSwitch && packageName in learned) return true // 自动学会的场景
+        if (packageName in learned) return true // 自动学会的场景
         return PROTECTED_PREFIXES.any { packageName.startsWith(it) }
     }
 
-    /** 自动学会的场景（[com.ltt.gkd.service.LearnedScenes] 写入；仅新版掉线恢复开启时生效）。 */
+    /** 自动学会的场景（[com.ltt.gkd.service.LearnedScenes] 写入）。 */
     @Volatile
     var learned: Set<String> = emptySet()
 }

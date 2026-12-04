@@ -16,7 +16,7 @@ enum class RuleSource { LOCAL, SUBSCRIBED, BUILT_IN }  // 规则来源枚举：�
  * - [TEXT]：匹配 [AccessibilityNodeInfo.getText] / [getContentDescription]
  * - [ID]：匹配 viewId（如 com.tencent.mm:id/skip_btn）
  * - [DESC]：仅匹配 contentDescription
- * - [OCR]：截图识别文字坐标（兜底）
+ * - [OCR]：已停用（2026-12-04 随 OCR 模块归档；保留枚举以兼容旧订阅解析，引擎不执行）
  *
  * @param type 匹配方式（默认 TEXT）
  * @param text 关键词或正则表达式列表
@@ -39,7 +39,7 @@ data class MatchTarget(  // 匹配目标数据类，描述如何在控件树中�
  * - [TEXT]：匹配节点文本或 contentDescription
  * - [ID]：匹配节点 viewIdResourceName
  * - [DESC]：仅匹配 contentDescription
- * - [OCR]：截图 OCR 识别（由 OcrManager 处理，RuleMatcher 不实现）
+ * - [OCR]：已停用，引擎跳过该类型规则
  */
 enum class MatchType { TEXT, ID, DESC, OCR }  // 匹配类型枚举：文本/ID/描述/OCR
 
@@ -49,7 +49,7 @@ enum class MatchType { TEXT, ID, DESC, OCR }  // 匹配类型枚举：文本/ID/
  * - [CLICK_NODE]：点击命中的节点本身（或其可点击祖先）
  * - [CLICK_COORD]：点击节点中心坐标（用于不可点击节点）
  * - [BACK]：按返回键（用于弹窗型广告）
- * - [GESTURE_TAP]：通过 dispatchGesture 在坐标处点击（OCR 路径）
+ * - [GESTURE_TAP]：通过 dispatchGesture 在坐标处点击
  *
  * @param type 动作类型（默认 CLICK_NODE）
  * @param delayMs 命中到执行动作之间的延迟毫秒数（0 表示立即）
@@ -66,7 +66,7 @@ data class MatchAction(  // 匹配后执行的动作数据类
  * - [CLICK_NODE]：点击命中节点本身（或冒泡到可点击祖先）
  * - [CLICK_COORD]：点击节点中心坐标（用于不可点击节点）
  * - [BACK]：模拟返回键（用于弹窗型广告）
- * - [GESTURE_TAP]：通过 dispatchGesture 在坐标处点击（OCR 路径）
+ * - [GESTURE_TAP]：通过 dispatchGesture 在坐标处点击
  */
 enum class ActionType { CLICK_NODE, CLICK_COORD, BACK, GESTURE_TAP }  // 动作类型枚举：点击节点/点击坐标/返回/手势点击
 

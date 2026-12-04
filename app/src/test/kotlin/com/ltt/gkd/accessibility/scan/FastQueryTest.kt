@@ -95,6 +95,15 @@ class FastQueryTest {
         assertEquals(true, FastQuery.anyText(root, listOf("广告")))
     }
 
+    /** 短 ID（只有名字）原由全树遍历后缀匹配，现补全为"包名:id/短名"后直接查询。 */
+    @Test
+    fun `短ID补全为完整viewId`() {
+        assertEquals(
+            listOf("com.x:id/skip", "com.ad.sdk:id/close"),
+            FastQuery.fullViewIds("com.x", listOf("skip", "com.ad.sdk:id/close", " "))
+        )
+    }
+
     @Test
     fun `预算到期立即停止遍历`() {
         val leaves = (0 until 10).map { node(text = "n$it") }

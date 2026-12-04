@@ -7,8 +7,7 @@ import java.util.regex.Pattern
  * 正则编译工具：根据 [MatchTarget] 的 [MatchTarget.regex] / [MatchTarget.caseInsensitive]
  * 配置，把单个原始字符串编译为 [Pattern]。
  *
- * 抽出此工具避免 [com.ltt.gkd.data.rule.RuleMatcher] 和
- * [com.ltt.gkd.ocr.OcrManager] 重复实现。
+ * 供 [com.ltt.gkd.data.rule.TextMatchGuard] 的正则模式使用（带 LRU 缓存）。
  */
 object PatternUtils {
 

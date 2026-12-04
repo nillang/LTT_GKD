@@ -253,16 +253,16 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
      * 8 秒节流窗口，离开后只能等下一轮轮询。门控跳过并未真正写入设置，不应让用户再等一整轮，
      * 故本入口不占节流窗口；防"写回→被移除"循环仍由 A11yFixer 的自适应退避与 mutex 保证。
      */
-    suspend fun fixOnSceneExit(ctx: Context, from: String?, to: String?, resetBackoff: Boolean) {
+    suspend fun fixOnSceneExit(ctx: Context, from: String?, to: String?) {
         if (SkipAccessibilityService.instance != null) return // 已连上
         if (!A11yFixer.hasSecureSettingsPermission(ctx)) return // 无直写权限交给原有通道
-        // 新逻辑：退避是为"同一场景内反复被移除"准备的，换了场景就清零，不让上一场景的档位拖慢恢复
-        if (resetBackoff) A11yFixer.resetBackoff(ctx)
+        // 退避是为"同一场景内反复被移除"准备的，换了场景就清零，不让上一场景的档位拖慢恢复
+        A11yFixer.resetBackoff(ctx)
         val startedAt = SystemClock.elapsedRealtime() // 单调时钟起点
         val executed = A11yFixer.fixA11yService(ctx) // 写设置（内部仍走敏感门控与退避）
         val connected = executed && awaitA11yConnected(startedAt, A11Y_CONFIRM_TIMEOUT_MS)
         Logger.i(
-            "event=a11y_scene_exit_fix from=$from to=$to reset=$resetBackoff " +
+            "event=a11y_scene_exit_fix from=$from to=$to " +
                 "executed=$executed connected=$connected cost=${SystemClock.elapsedRealtime() - startedAt}"
         )
     }

@@ -22,7 +22,11 @@ object FastQuery {
     fun byTexts(root: AccessibilityNodeInfo, keywords: Collection<String>): List<QueriedNode> =
         collect(keywords) { k -> root.findAccessibilityNodeInfosByText(k) }
 
-    /** 按完整 viewId 查询（ID 规则）。 */
+    /** 规则里的短 ID（只写名字）补全为"包名:id/短名"；系统查询只认完整 viewId。空白项丢弃。 */
+    fun fullViewIds(pkg: String, ids: Collection<String>): List<String> =
+        ids.map { it.trim() }.filter { it.isNotEmpty() }.map { if (':' in it) it else "$pkg:id/$it" }
+
+    /** 按完整 viewId 查询（ID 规则；短 ID 先经 [fullViewIds] 补全）。 */
     fun byViewIds(root: AccessibilityNodeInfo, ids: Collection<String>): List<QueriedNode> =
         collect(ids) { id -> root.findAccessibilityNodeInfosByViewId(id) }
 

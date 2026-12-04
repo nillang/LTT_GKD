@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
@@ -110,9 +109,6 @@ fun SettingsScreen( // 设置主组件
     val skipNoti by vm.skipNotificationEnabled.collectAsState(initial = false) // 跳过通知
     val notiMgr by vm.notificationEnabled.collectAsState(initial = false) // 通知管理总开关（§10.3）
     val keepAliveAlways by vm.keepAliveAlways.collectAsState(initial = false) // 常驻保活开关（§5.59 P2，默认关）
-    val automationFallback by vm.automationFallbackEnabled.collectAsState(initial = false) // S4 无无障碍兜底（默认关）
-    val newSkipEngine by vm.newSkipEngine.collectAsState(initial = true) // 新版跳过引擎（默认开）
-    val sceneSwitchRecovery by vm.sceneSwitchRecovery.collectAsState(initial = true) // 新版掉线恢复（默认开）
     val deviceId by vm.deviceId.collectAsState(initial = "") // 设备 ID
     val verboseLog by vm.logEnabled.collectAsState(initial = false) // 详细日志（V/D）
 
@@ -171,19 +167,6 @@ fun SettingsScreen( // 设置主组件
                 checked = serviceOn, // 开关状态
                 onCheckedChange = { onOpenAccessibility() }, // 点击开关跳转
                 onRowClick = { onOpenAccessibility() } // 整行可点，避免只有开关响应
-            )
-            CardDivider() // 分隔线
-            ToggleItem( // OCR 兜底
-                icon = Icons.Filled.QrCodeScanner, // 扫码图标
-                iconBg = if (dark) DarkBlueBadgeBg else BlueBadgeBg, // 蓝色徽章背景（深色适配）
-                iconTint = if (dark) DarkAccentBlue else AccentBlue, // 蓝色前景（深色适配）
-                title = "OCR 兜底",
-                // 2026-11-19：为降低被厂商判定为"高危无障碍工具"的概率，已永久关闭截图能力
-                // （canTakeScreenshot），OCR 因此不可用；如实告知而不是留一个无效开关
-                subtitle = "已为保活稳定性关闭（需要无障碍截图能力）",
-                checked = false, // 无截图能力，恒为关
-                onCheckedChange = { v -> vm.setOcrEnabled(v) }, // 保留回调以便将来恢复能力时直接生效
-                enabled = false // 置灰，避免用户以为能开
             )
             CardDivider() // 分隔线
             ToggleItem( // 详细日志（V/D）
@@ -346,47 +329,6 @@ fun SettingsScreen( // 设置主组件
                     Switch(checked = keepAliveAlways, onCheckedChange = { // 常驻开关
                         vm.setKeepAliveAlways(it) // ViewModel 异步保存并拉起保活服务
                     })
-                }
-                CardDivider() // 分隔线（常驻保活 / 无无障碍兜底）
-                Row(verticalAlignment = Alignment.CenterVertically) { // S4 无无障碍兜底开关行（默认关闭）
-                    Column(Modifier.weight(1f)) { // 文本列
-                        Text("无无障碍兜底（实验）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "无障碍掉绑期间通过 Shizuku 的 UiAutomation 临时接管；需要 Shizuku 授权，默认关闭。" +
-                                "无障碍恢复后立即交还，不影响正常跳过",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = automationFallback, onCheckedChange = { // 兜底通道开关
-                        vm.setAutomationFallbackEnabled(it) // ViewModel 异步保存，编排器响应式接管
-                    })
-                }
-                CardDivider() // 分隔线（无无障碍兜底 / 新版跳过引擎）
-                Row(verticalAlignment = Alignment.CenterVertically) { // 新版跳过引擎开关行（默认开启）
-                    Column(Modifier.weight(1f)) { // 文本列
-                        Text("新版跳过引擎", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "只查找跳过按钮本身，不再遍历整个页面；可识别倒计时数字与只有描述的按钮，确认无误才点击。" +
-                                "关闭即回到旧引擎，下次服务重连生效",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = newSkipEngine, onCheckedChange = { vm.setNewSkipEngine(it) })
-                }
-                CardDivider() // 分隔线（新版跳过引擎 / 新版掉线恢复）
-                Row(verticalAlignment = Alignment.CenterVertically) { // 新版掉线恢复开关行（默认开启）
-                    Column(Modifier.weight(1f)) { // 文本列
-                        Text("新版掉线恢复", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "无障碍被系统移除后，只要切到其他应用就立即恢复，不再等待退避。" +
-                                "关闭即回到旧逻辑（只在离开设置/银行等页面时立即恢复）",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = sceneSwitchRecovery, onCheckedChange = { vm.setSceneSwitchRecovery(it) })
                 }
             }
         }

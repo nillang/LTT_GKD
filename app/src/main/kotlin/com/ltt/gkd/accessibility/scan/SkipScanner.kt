@@ -87,7 +87,8 @@ class SkipScanner(
             }.sortedByDescending { it.second.priority }
             for (r in rules.filter { it.match.type == MatchType.ID }) { // ID 规则（订阅规则可能有）
                 if (a.isNotEmpty()) break
-                val q = FastQuery.byViewIds(root, r.match.ids).also(held::addAll).firstOrNull { usable(it.view, screenW, screenH) }
+                val q = FastQuery.byViewIds(root, FastQuery.fullViewIds(pkg, r.match.ids)).also(held::addAll)
+                    .firstOrNull { usable(it.view, screenW, screenH) }
                 if (q != null) return click(pkg, q, r, Category.A_LABEL)
             }
             if (a.isNotEmpty()) {

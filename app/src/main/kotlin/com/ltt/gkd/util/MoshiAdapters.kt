@@ -1,9 +1,5 @@
 package com.ltt.gkd.util
 
-import com.ltt.gkd.automation.AutomationNode
-import com.ltt.gkd.automation.AutomationNodeJsonAdapter
-import com.ltt.gkd.automation.AutomationSnapshot
-import com.ltt.gkd.automation.AutomationSnapshotJsonAdapter
 import com.ltt.gkd.data.history.SkipRecord
 import com.ltt.gkd.data.rule.MatchAction
 import com.ltt.gkd.data.rule.MatchActionJsonAdapter
@@ -50,8 +46,6 @@ object GeneratedAdaptersFactory : Factory { // Moshi 适配器工厂对象，实
             MatchAction::class.java -> MatchActionJsonAdapter(moshi) // MatchAction 匹配动作适配器
             SubscriptionSource::class.java -> SubscriptionSourceJsonAdapter(moshi) // SubscriptionSource 订阅源适配器
             SkipRecord::class.java -> SkipRecordJsonAdapter(moshi) // SkipRecord 跳过记录适配器
-            AutomationSnapshot::class.java -> AutomationSnapshotJsonAdapter(moshi) // S4 窗口快照适配器
-            AutomationNode::class.java -> AutomationNodeJsonAdapter(moshi) // S4 快照节点适配器
             else -> null // 未知类型返回 null
         }
     }

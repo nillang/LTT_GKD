@@ -42,32 +42,27 @@ class FreezeProbeTest {
 
     // ---------- 换前台即写回（2026-12-04：i管家按前台应用决定是否移除小狐） ----------
 
-    @Test
-    fun `旧逻辑只在离开敏感场景时写回`() {
-        assertTrue(FreezeProbe.shouldFixOnSwitch("com.android.settings", "com.bbk.launcher2", sceneSwitch = false))
-        assertFalse(FreezeProbe.shouldFixOnSwitch("com.tencent.mm", "com.bbk.launcher2", sceneSwitch = false))
-    }
 
     @Test
-    fun `新逻辑换到非监控应用就写回`() {
+    fun `换到非监控应用就写回`() {
         // 微信、淘宝等支付应用不在静态清单也会被 i管家移除；离开后立即写回，不等退避
-        assertTrue(FreezeProbe.shouldFixOnSwitch("com.tencent.mm", "com.bbk.launcher2", sceneSwitch = true))
-        assertTrue(FreezeProbe.shouldFixOnSwitch(null, "com.bbk.launcher2", sceneSwitch = true))
+        assertTrue(FreezeProbe.shouldFixOnSwitch("com.tencent.mm", "com.bbk.launcher2"))
+        assertTrue(FreezeProbe.shouldFixOnSwitch(null, "com.bbk.launcher2"))
     }
 
     @Test
-    fun `新逻辑同一应用内不写回`() {
-        assertFalse(FreezeProbe.shouldFixOnSwitch("com.tencent.mm", "com.tencent.mm", sceneSwitch = true))
+    fun `同一应用内不写回`() {
+        assertFalse(FreezeProbe.shouldFixOnSwitch("com.tencent.mm", "com.tencent.mm"))
     }
 
     @Test
-    fun `新逻辑换到监控应用不写回`() {
-        assertFalse(FreezeProbe.shouldFixOnSwitch("com.bbk.launcher2", "com.android.settings", sceneSwitch = true))
+    fun `换到监控应用不写回`() {
+        assertFalse(FreezeProbe.shouldFixOnSwitch("com.bbk.launcher2", "com.android.settings"))
     }
 
     @Test
-    fun `新逻辑拿不到前台时只在离开敏感场景后写回`() {
-        assertTrue(FreezeProbe.shouldFixOnSwitch("com.android.settings", null, sceneSwitch = true))
-        assertFalse(FreezeProbe.shouldFixOnSwitch("com.tencent.mm", null, sceneSwitch = true))
+    fun `拿不到前台时只在离开敏感场景后写回`() {
+        assertTrue(FreezeProbe.shouldFixOnSwitch("com.android.settings", null))
+        assertFalse(FreezeProbe.shouldFixOnSwitch("com.tencent.mm", null))
     }
 }

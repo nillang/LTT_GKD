@@ -83,24 +83,52 @@ class SplashSessionTest {
         assertEquals(g + 1, s.generation)
     }
 
+    // ---------- 解锁重入（2026-12-04 审查：不依赖亮屏广播，ColorOS 会拦截该广播） ----------
+
+    @Test
+    fun `锁屏后回到同一应用视为重新进入`() {
+        val s = SplashSession()
+        s.onEvent(aweme, true, false, 0)
+        s.noteKeyguard(locked = true) // 看到锁屏界面
+        assertTrue(s.consumeUnlock(locked = false)) // 解锁后第一次回到应用窗口
+        assertTrue(s.onEvent(aweme, true, false, 60_000)) // 同一应用重开开屏窗口
+    }
+
+    @Test
+    fun `没见过锁屏不算重新进入`() {
+        val s = SplashSession()
+        s.onEvent(aweme, true, false, 0)
+        assertFalse(s.consumeUnlock(locked = false))
+        assertFalse(s.onEvent(aweme, true, false, 60_000))
+    }
+
+    @Test
+    fun `仍在锁屏时不消费标记`() {
+        val s = SplashSession()
+        s.onEvent(aweme, true, false, 0)
+        s.noteKeyguard(locked = true)
+        assertFalse(s.consumeUnlock(locked = true)) // 锁屏上的通知/来电窗口
+        assertTrue(s.consumeUnlock(locked = false)) // 真正解锁后才消费
+        assertFalse(s.consumeUnlock(locked = false)) // 只消费一次
+    }
+
     // ---------- 跨品牌临时浮层（2026-12-04）：没有桌面图标且不是桌面程序 = 系统浮层 ----------
 
     @Test
     fun `无桌面图标的系统组件按浮层处理`() {
         // 小米控制中心、华为指纹浮层等，包名各不相同，但都没有桌面入口
-        assertTrue(SplashSession.transientBy("com.miui.controlcenter", emptySet(), hasLauncher = false, isHome = false, generic = true))
+        assertTrue(SplashSession.transientBy("com.miui.controlcenter", emptySet(), hasLauncher = false, isHome = false))
     }
 
     @Test
     fun `桌面程序与普通应用不按浮层处理`() {
-        assertFalse(SplashSession.transientBy(launcher, emptySet(), hasLauncher = false, isHome = true, generic = true))
-        assertFalse(SplashSession.transientBy(aweme, emptySet(), hasLauncher = true, isHome = false, generic = true))
+        assertFalse(SplashSession.transientBy(launcher, emptySet(), hasLauncher = false, isHome = true))
+        assertFalse(SplashSession.transientBy(aweme, emptySet(), hasLauncher = true, isHome = false))
     }
 
     @Test
-    fun `关闭通用判定时只认前缀与输入法`() {
-        assertFalse(SplashSession.transientBy("com.miui.controlcenter", emptySet(), hasLauncher = false, isHome = false, generic = false))
-        assertTrue(SplashSession.transientBy("com.vivo.faceui", emptySet(), hasLauncher = true, isHome = false, generic = false))
-        assertTrue(SplashSession.transientBy("com.sohu.inputmethod", setOf("com.sohu.inputmethod"), hasLauncher = true, isHome = false, generic = false))
+    fun `前缀与输入法始终按浮层处理`() {
+        assertTrue(SplashSession.transientBy("com.vivo.faceui", emptySet(), hasLauncher = true, isHome = false))
+        assertTrue(SplashSession.transientBy("com.sohu.inputmethod", setOf("com.sohu.inputmethod"), hasLauncher = true, isHome = false))
     }
 }

@@ -6,8 +6,7 @@ import java.util.regex.Pattern
 /**
  * 文本匹配精度护栏（纯逻辑，无 Android 依赖）。
  *
- * 从 [RuleMatcher] 抽出，供无障碍节点匹配与 S4 快照匹配共用，保证两条通道
- * （a11y / UiAutomation）的"跳过"判定语义完全一致：
+ * 供开屏扫描（SkipScanner / SplashCandidates）判定"跳过"文案：
  * - 正则模式（[MatchTarget.regex]=true）：沿用 `find()` 子串匹配，由规则作者自行负责；
  * - 字面量模式：
  *   1. **长度护栏**：广告按钮文案很短，超过 [MAX_LABEL_LEN] 的一律视为商品标题/正文；

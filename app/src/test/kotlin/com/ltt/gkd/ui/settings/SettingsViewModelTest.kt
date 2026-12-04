@@ -20,14 +20,6 @@ class SettingsViewModelTest {
         SettingsViewModel(settings, scope)
 
     @Test
-    fun `OCR 开关写入存储`() = runTest {
-        val settings = mockk<SettingsStore>(relaxed = true)
-        vm(settings, this).setOcrEnabled(true)
-        advanceUntilIdle()
-        coVerify { settings.setOcr(true) }
-    }
-
-    @Test
     fun `订阅开关写入存储`() = runTest {
         val settings = mockk<SettingsStore>(relaxed = true)
         vm(settings, this).setSubscriptionEnabled(false)

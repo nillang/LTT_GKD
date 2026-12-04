@@ -30,8 +30,6 @@ class SettingsStore(private val context: Context) {  // 设置存储类
 
     /** 详细日志开关：控制 Logger V/D 级输出（I/W/E 始终输出）。 */
     val logEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_LOG] ?: false }  // 详细日志 Flow，默认 false（日常只留 I/W/E，降低日志量与耗电；排查时设置页开启）
-    /** OCR 兜底开关：控件树找不到时截图识别。 */
-    val ocrEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_OCR] ?: true }  // OCR 开关 Flow，默认 true
     /** 自动订阅更新开关。 */
     val subscriptionEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_SUB] ?: false }  // 订阅开关 Flow，默认 false
     /** 订阅 URL（Gist ID）。 */
@@ -54,18 +52,6 @@ class SettingsStore(private val context: Context) {  // 设置存储类
      */
     val keepAliveAlways: Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEPALIVE_ALWAYS] ?: true }  // 常驻保活开关 Flow，默认 true
     suspend fun setKeepAliveAlways(enabled: Boolean) = context.dataStore.edit { it[KEY_KEEPALIVE_ALWAYS] = enabled }  // 设置常驻保活开关
-    /**
-     * S4：无无障碍兜底通道开关（UiAutomation + Shizuku），默认关闭。
-     *
-     * 开启后仅在无障碍服务未连接时接管，a11y 恢复立即交还；不影响主链路默认行为。
-     */
-    val automationFallbackEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTOMATION_FALLBACK] ?: false }  // 兜底通道开关 Flow，默认 false
-    suspend fun setAutomationFallback(enabled: Boolean) = context.dataStore.edit { it[KEY_AUTOMATION_FALLBACK] = enabled }  // 设置兜底通道开关
-    /** 新版跳过引擎（方案-跳过引擎重构，默认开启；关闭即回到旧引擎，下次服务重连生效）。 */
-    val newSkipEngine: Flow<Boolean> = context.dataStore.data.map { it[KEY_NEW_SKIP_ENGINE] ?: true }
-    suspend fun setNewSkipEngine(enabled: Boolean) = context.dataStore.edit { it[KEY_NEW_SKIP_ENGINE] = enabled }  // 设置新版跳过引擎开关
-    val sceneSwitchRecovery: Flow<Boolean> = context.dataStore.data.map { it[KEY_SCENE_SWITCH_RECOVERY] ?: true }  // 新版掉线恢复开关 Flow，默认开
-    suspend fun setSceneSwitchRecovery(enabled: Boolean) = context.dataStore.edit { it[KEY_SCENE_SWITCH_RECOVERY] = enabled }  // 设置新版掉线恢复开关
     /** 当前拦截模式 ID（§10.5 N2-a）：smart / standard / strict；默认智能模式（§5.46 观察模式移除）。 */
     val notificationMode: Flow<String> = context.dataStore.data.map { prefs ->  // 当前模式 Flow
         val stored = prefs[KEY_NOTI_MODE]  // 读存量值
@@ -137,7 +123,6 @@ class SettingsStore(private val context: Context) {  // 设置存储类
 
     // ---- 设置项写入 ----
     suspend fun setLog(enabled: Boolean) = context.dataStore.edit { it[KEY_LOG] = enabled }  // 设置日志开关
-    suspend fun setOcr(enabled: Boolean) = context.dataStore.edit { it[KEY_OCR] = enabled }  // 设置 OCR 开关
     suspend fun setSubscription(enabled: Boolean) = context.dataStore.edit { it[KEY_SUB] = enabled }  // 设置订阅开关
     suspend fun setSubscriptionUrl(url: String) = context.dataStore.edit { it[KEY_SUB_URL] = url }  // 设置订阅 URL
     suspend fun setSubscriptionInterval(hours: Int) = context.dataStore.edit { it[KEY_SUB_INTERVAL] = hours }  // 设置更新间隔
@@ -171,7 +156,6 @@ class SettingsStore(private val context: Context) {  // 设置存储类
 
     companion object {  // 静态键定义
         private val KEY_LOG = booleanPreferencesKey("log_enabled")  // 日志开关键
-        private val KEY_OCR = booleanPreferencesKey("ocr_enabled")  // OCR 开关键
         private val KEY_SUB = booleanPreferencesKey("subscription_enabled")  // 订阅开关键
         private val KEY_SUB_URL = stringPreferencesKey("subscription_url")  // 订阅 URL 键
         private val KEY_SUB_INTERVAL = intPreferencesKey("subscription_interval_hours")  // 更新间隔键
@@ -179,9 +163,6 @@ class SettingsStore(private val context: Context) {  // 设置存储类
         private val KEY_NOTI_MGR = booleanPreferencesKey("notification_manager_enabled")  // 通知管理总开关键（§10.3）
         private val KEY_KEEPALIVE_OVERLAY = booleanPreferencesKey("keepalive_overlay_enabled")  // 1px 悬浮窗保活开关键（R-M14，默认关）
         private val KEY_KEEPALIVE_ALWAYS = booleanPreferencesKey("keepalive_always")  // 常驻保活开关键（§5.59 P2，默认关）
-        private val KEY_NEW_SKIP_ENGINE = booleanPreferencesKey("new_skip_engine")  // 新版跳过引擎开关键
-        private val KEY_SCENE_SWITCH_RECOVERY = booleanPreferencesKey("scene_switch_recovery")  // 新版掉线恢复开关键
-        private val KEY_AUTOMATION_FALLBACK = booleanPreferencesKey("automation_fallback_enabled")  // S4 无无障碍兜底开关键（默认关）
         private val KEY_NOTI_MODE = stringPreferencesKey("notification_mode")  // 当前拦截模式键（§10.5 N2-a）
         private val KEY_TOTAL_SKIP = intPreferencesKey("total_skip_count")  // 累计跳过次数键
         private val KEY_OFFICIAL_SEEDED = booleanPreferencesKey("official_source_seeded")  // 官方源播种标记键

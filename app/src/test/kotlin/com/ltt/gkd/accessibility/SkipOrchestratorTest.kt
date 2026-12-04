@@ -1,10 +1,8 @@
 package com.ltt.gkd.accessibility
 
-import com.ltt.gkd.data.launch.AdSignalDetector
 import com.ltt.gkd.data.rule.MatchTarget
 import com.ltt.gkd.data.rule.MatchType
 import com.ltt.gkd.data.rule.Rule
-import com.ltt.gkd.ocr.SplashGate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,7 +11,7 @@ import org.junit.Test
 /**
  * SkipOrchestrator 纯逻辑单测（R-M11）。
  *
- * 覆盖事件忽略、空闲重入、开屏窗口、候选过滤、OCR 档位、广告归类、多候选策略。
+ * 覆盖事件忽略、开屏窗口、候选过滤。
  */
 class SkipOrchestratorTest {
 
@@ -92,90 +90,4 @@ class SkipOrchestratorTest {
         assertEquals(2, SkipOrchestrator.effectiveCandidates(candidates, true).size)
     }
 
-    // ---------- OCR 档位 ----------
-
-    @Test
-    fun `结构预判 SKIP 时不做 OCR`() {
-        assertEquals(
-            SkipOrchestrator.OcrPlan.NONE,
-            SkipOrchestrator.ocrPlan(SplashGate.Decision.SKIP)
-        )
-    }
-
-    @Test
-    fun `结构预判 SKIP_FULL_SCREEN 时只允许角部`() {
-        assertEquals(
-            SkipOrchestrator.OcrPlan.CORNER_ONLY,
-            SkipOrchestrator.ocrPlan(SplashGate.Decision.SKIP_FULL_SCREEN)
-        )
-    }
-
-    @Test
-    fun `结构预判 OCR 时允许全屏`() {
-        assertEquals(
-            SkipOrchestrator.OcrPlan.FULL_SCREEN,
-            SkipOrchestrator.ocrPlan(SplashGate.Decision.OCR)
-        )
-    }
-
-    // ---------- 广告归类 ----------
-
-    @Test
-    fun `有广告信号归类为未跳过`() {
-        assertEquals(
-            SkipOrchestrator.LaunchClassification.NOT_SKIPPED,
-            SkipOrchestrator.classification(AdSignalDetector.Signal.PRESENT)
-        )
-    }
-
-    @Test
-    fun `无广告信号归类为无广告`() {
-        assertEquals(
-            SkipOrchestrator.LaunchClassification.NO_AD,
-            SkipOrchestrator.classification(AdSignalDetector.Signal.ABSENT)
-        )
-    }
-
-    @Test
-    fun `未知信号归类为无法判断`() {
-        assertEquals(
-            SkipOrchestrator.LaunchClassification.UNKNOWN,
-            SkipOrchestrator.classification(AdSignalDetector.Signal.UNKNOWN)
-        )
-    }
-
-    // ---------- 多候选策略 ----------
-
-    @Test
-    fun `零或一个候选为单点模式`() {
-        assertEquals(SkipOrchestrator.AttemptMode.SINGLE, SkipOrchestrator.attemptMode(0))
-        assertEquals(SkipOrchestrator.AttemptMode.SINGLE, SkipOrchestrator.attemptMode(1))
-    }
-
-    @Test
-    fun `多个候选为逐个验证模式`() {
-        assertEquals(SkipOrchestrator.AttemptMode.MULTI, SkipOrchestrator.attemptMode(2))
-    }
-
-    @Test
-    fun `单候选点击后不复查`() {
-        assertFalse(SkipOrchestrator.shouldVerifyAfterClick(0, 1))
-    }
-
-    @Test
-    fun `多候选非最后一个需要复查`() {
-        assertTrue(SkipOrchestrator.shouldVerifyAfterClick(0, 3))
-        assertTrue(SkipOrchestrator.shouldVerifyAfterClick(1, 3))
-    }
-
-    @Test
-    fun `多候选最后一个不复查`() {
-        assertFalse(SkipOrchestrator.shouldVerifyAfterClick(2, 3))
-    }
-
-    @Test
-    fun `越界索引不复查`() {
-        assertFalse(SkipOrchestrator.shouldVerifyAfterClick(-1, 3))
-        assertFalse(SkipOrchestrator.shouldVerifyAfterClick(3, 3))
-    }
 }

@@ -51,14 +51,13 @@ object FreezeProbe {
     /**
      * 纯函数：前台从 [prev] 切到 [now] 时是否立即写回（单测覆盖）。
      *
-     * 旧逻辑：只在离开静态敏感清单时写回。
-     * 新逻辑（[sceneSwitch]，2026-12-04）：i管家只在监控应用/支付应用处于前台时移除小狐，
-     * 换到任一非敏感应用即说明触发条件已消失，立即写回；同一应用内仍走原退避，避免反复对抗。
+     * i管家只在监控应用/支付应用处于前台时移除小狐（2026-12-04 实证）：换到任一非敏感应用即说明
+     * 触发条件已消失，立即写回；同一应用内仍走原退避，避免反复对抗；拿不到前台时只在离开敏感场景后写回。
      */
-    internal fun shouldFixOnSwitch(prev: String?, now: String?, sceneSwitch: Boolean): Boolean {
+    internal fun shouldFixOnSwitch(prev: String?, now: String?): Boolean {
         if (ProtectedScenes.isProtected(now)) return false
         if (ProtectedScenes.isProtected(prev)) return true
-        return sceneSwitch && now != null && now != prev
+        return now != null && now != prev
     }
 
     /** 无障碍掉绑时调用；在应用级作用域运行，不随服务作用域取消。 */
@@ -80,9 +79,8 @@ object FreezeProbe {
                     }
                     prev = now
                     val pkg = foreground(appContext)
-                    val sceneSwitch = RecoveryFlags.sceneSwitch
-                    if (shouldFixOnSwitch(lastPkg, pkg, sceneSwitch)) { // 触发场景已消失：立即写回
-                        ServiceWatchdog.fixOnSceneExit(appContext, from = lastPkg, to = pkg, resetBackoff = sceneSwitch)
+                    if (shouldFixOnSwitch(lastPkg, pkg)) { // 触发场景已消失：立即写回
+                        ServiceWatchdog.fixOnSceneExit(appContext, from = lastPkg, to = pkg)
                         prev = SystemClock.uptimeMillis() // 修复最多等 2 秒确认，重置起点避免误判冻结
                     }
                     lastPkg = pkg

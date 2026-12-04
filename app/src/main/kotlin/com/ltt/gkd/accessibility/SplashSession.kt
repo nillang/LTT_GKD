@@ -54,6 +54,30 @@ class SplashSession(private val windowMs: Long = SPLASH_WINDOW_MS) {
         skipped = true
     }
 
+    /** 是否见过锁屏界面、且尚未回到应用（解锁重入标记）。 */
+    @Volatile private var keyguardSeen = false
+
+    /**
+     * 记录窗口事件时的锁屏状态（2026-12-04 审查）：亮屏广播在 ColorOS 上会被拦截，
+     * 只靠广播会让"锁屏后回到同一应用"的热启动开屏漏判；锁屏界面本身会产生窗口事件，可作为不依赖广播的信号。
+     */
+    fun noteKeyguard(locked: Boolean) {
+        if (locked) keyguardSeen = true
+    }
+
+    /**
+     * 应用窗口事件到达时调用：见过锁屏且现已解锁 → 视为重新进入（等同 [onScreenOn]），只消费一次。
+     *
+     * @return 是否触发了重新进入
+     */
+    @Synchronized
+    fun consumeUnlock(locked: Boolean): Boolean {
+        if (!keyguardSeen || locked) return false
+        keyguardSeen = false
+        onScreenOn()
+        return true
+    }
+
     /** 亮屏/解锁：下一个事件视为重新进入（保留原有"解锁后重新检测开屏"语义）。 */
     @Synchronized
     fun onScreenOn() {
@@ -83,27 +107,24 @@ class SplashSession(private val windowMs: Long = SPLASH_WINDOW_MS) {
 
         /**
          * 是否临时浮层：系统浮层前缀 + 当前已安装的所有输入法；
-         * 新版跳过引擎下再加跨品牌通用判定（2026-12-04）：没有桌面图标且不是桌面程序。
+         * 再加跨品牌通用判定（2026-12-04）：没有桌面图标且不是桌面程序。
          */
         fun isTransient(context: Context, pkg: String): Boolean {
             val imes = imePackages ?: loadImePackages(context).also { imePackages = it }
-            val generic = com.ltt.gkd.accessibility.scan.SkipEngineFlags.newEngine
             // 前缀/输入法命中时不查包信息；通用判定才需要 PackageManager（有缓存）
-            if (transientBy(pkg, imes, hasLauncher = true, isHome = false, generic = false)) return true
-            if (!generic) return false
+            if (transientBy(pkg, imes, hasLauncher = true, isHome = false)) return true
             return transientBy(
                 pkg, imes,
                 hasLauncher = PackageTraits.hasLauncherEntry(context, pkg),
-                isHome = PackageTraits.isHome(context, pkg),
-                generic = true
+                isHome = PackageTraits.isHome(context, pkg)
             )
         }
 
         /** 纯函数判定（单测覆盖）。 */
-        internal fun transientBy(pkg: String, imes: Set<String>, hasLauncher: Boolean, isHome: Boolean, generic: Boolean): Boolean {
+        internal fun transientBy(pkg: String, imes: Set<String>, hasLauncher: Boolean, isHome: Boolean): Boolean {
             if (TRANSIENT_PREFIXES.any { pkg == it || pkg.startsWith("$it.") }) return true
             if (pkg in imes) return true
-            return generic && !hasLauncher && !isHome
+            return !hasLauncher && !isHome
         }
 
         private fun loadImePackages(context: Context): Set<String> = runCatching {
