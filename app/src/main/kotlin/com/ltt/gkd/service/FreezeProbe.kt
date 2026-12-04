@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
  * - 深度休眠时 uptime 同样停止，不会被误判为冻结（这是不用 elapsedRealtime 的原因）。
  *
  * 同一打点顺带做"换场景即修复"：前台切到非敏感应用的那一秒（判定见 [shouldFixOnSwitch]），
- * 立即调用 [ServiceWatchdog.fixOnSceneExit]，不必等保活轮询的 8 秒周期或退避档位。
+ * 立即通知 [A11yRecovery]（换场景不受 8 秒节流、清零退避），不必等保活轮询。
  *
  * 只在空窗期运行（无障碍恢复或超时即退出），平时零开销。
  */
@@ -80,7 +80,7 @@ object FreezeProbe {
                     prev = now
                     val pkg = foreground(appContext)
                     if (shouldFixOnSwitch(lastPkg, pkg)) { // 触发场景已消失：立即写回
-                        ServiceWatchdog.fixOnSceneExit(appContext, from = lastPkg, to = pkg)
+                        A11yRecovery.recover(appContext, A11yRecovery.Trigger.SCENE_EXIT, "from=$lastPkg to=$pkg")
                         prev = SystemClock.uptimeMillis() // 修复最多等 2 秒确认，重置起点避免误判冻结
                     }
                     lastPkg = pkg

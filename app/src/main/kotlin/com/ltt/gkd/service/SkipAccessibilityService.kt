@@ -400,7 +400,7 @@ class SkipAccessibilityService : AccessibilityService() { // 继承 Accessibilit
         // 诊断包实证：写入 Secure 设置后系统 13~47ms 即重绑，而原路径最短也要等 8 秒轮询。
         // 路径 B（移除→加回）自己造成的断开必须跳过，否则会与 500ms 后的加回互相踩踏。
         if (!A11yFixer.isRebindInProgress()) { // 非自家动作造成的断开
-            ServiceWatchdog.requestImmediateFix(this) // 立即在进程级作用域尝试修复
+            A11yRecovery.request(this, A11yRecovery.Trigger.UNBIND) // 立即在进程级作用域尝试修复
         }
         // §5.40 E1：掉绑后排程 30 秒快速复核——ColorOS 会杀缓存进程使动态广播接收器失效，
         // WorkManager 任务可在进程死亡后重新拉起进程执行，是国产 ROM 上唯一可靠的延迟触发通道。

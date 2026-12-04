@@ -23,18 +23,13 @@ class FixA11yReceiver : BroadcastReceiver() { // 一键修复广播接收器类
         Logger.i("收到一键恢复请求，执行 fixA11y") // 记录用户动作
         // 广播 onReceive 必须快速返回，修复（含 500ms 重绑延时 + 写设置 binder 调用）放全局作用域异步执行
         App.get().appScope.launch { // 全局协程（SupervisorJob 兜底，异常不外溢）
-            val ok = A11yFixer.fixA11yService(context) // 执行程序化恢复
-            if (ok) { // 指令已执行
-                delay(3_000L) // 等 3 秒让系统完成异步重绑
-                if (SkipAccessibilityService.instance != null) { // 复查已恢复
-                    Logger.i("一键恢复成功，清除告警通知") // 记录成功
-                    val nm = context.getSystemService(NotificationManager::class.java) // 取通知管理器
-                    runCatching { nm?.cancel(ServiceWatchdog.NOTIFY_ID) } // 清除看门狗告警通知（引用同对象常量防漂移）
-                } else { // 复查仍未恢复
-                    Logger.w("一键恢复指令已执行但服务未恢复，保留告警通知等待下个看门狗周期") // 记录异常
-                }
-            } else { // 指令失败（未授权/写异常）
-                Logger.w("一键恢复执行失败（可能未授权），通知保留") // 记录失败
+            val ok = A11yRecovery.recover(context, A11yRecovery.Trigger.USER) // 统一协调者：不节流，等待真实重绑
+            if (ok) { // 已恢复
+                Logger.i("一键恢复成功，清除告警通知") // 记录成功
+                val nm = context.getSystemService(NotificationManager::class.java) // 取通知管理器
+                runCatching { nm?.cancel(ServiceWatchdog.NOTIFY_ID) } // 清除看门狗告警通知（引用同对象常量防漂移）
+            } else { // 未恢复（未授权/写异常/敏感场景门控）
+                Logger.w("一键恢复未生效（可能未授权或仍在敏感界面），通知保留") // 记录失败
             }
         }
     }

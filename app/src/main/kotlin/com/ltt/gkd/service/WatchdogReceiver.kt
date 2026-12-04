@@ -58,8 +58,8 @@ class WatchdogReceiver : BroadcastReceiver() {
                     // 列表含/不含由 A11yFixer 内部分流到路径 B/A（路径 A 自带敏感场景门控与退避）。
                     if (SkipAccessibilityService.instance == null) {
                         Logger.w("event=watchdog_alarm a11y=unbound in_list=$a11yEnabled action=fix")
-                        // 收敛到看门狗单一入口（审查 P0-#11）：带 8 秒节流 + 敏感场景门控 + 真实重绑确认
-                        ServiceWatchdog.tryAutoFix(context, System.currentTimeMillis())
+                        // 统一恢复协调者：8 秒节流 + 敏感场景门控 + 真实重绑确认
+                        A11yRecovery.recover(context, A11yRecovery.Trigger.POLL)
                     }
                     val listenerGranted = NotificationManagerCompat
                         .getEnabledListenerPackages(context)

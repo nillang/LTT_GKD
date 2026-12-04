@@ -31,19 +31,6 @@ object KeepAlivePolicy {
     fun shouldExit(confirmCount: Int): Boolean = confirmCount >= CONFIRM_COUNT
 
     /**
-     * 是否允许尝试无障碍自修复（fixA11y）。
-     *
-     * 条件：无障碍未连接 + 特权通道可用 + 距上次尝试已过节流窗口。
-     */
-    fun shouldAttemptA11yFix(
-        a11yConnected: Boolean,
-        privilegedAvailable: Boolean,
-        now: Long,
-        lastFixAt: Long,
-        minIntervalMs: Long
-    ): Boolean = !a11yConnected && privilegedAvailable && (now - lastFixAt) >= minIntervalMs
-
-    /**
      * 是否挂载 1px 悬浮窗。
      *
      * 决策 8/R-M14：默认关闭，只有用户在设置页显式开启才挂载。

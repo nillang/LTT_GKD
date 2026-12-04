@@ -149,9 +149,9 @@ class KeepAliveService : Service() { // 前台保活服务类
                         }.onFailure { Logger.w("保活轮询监听健康检查失败", it) }
                     }
                     if (!a11yOk) { // §5.59 P1-1：无障碍未连且特权通道可用时自动修复
-                        // tryAutoFix 内部自带 2 分钟节流 + 3 秒复查，30 秒轮询不会刷设置表
+                        // 统一恢复协调者自带 8 秒节流 + 真实重绑确认，轮询不会刷设置表
                         runCatching {
-                            ServiceWatchdog.tryAutoFix(this@KeepAliveService, System.currentTimeMillis())
+                            A11yRecovery.recover(this@KeepAliveService, A11yRecovery.Trigger.POLL)
                         }.onFailure { Logger.d("保活轮询自动修复失败，依赖看门狗告警兜底", it) }
                     }
                 }

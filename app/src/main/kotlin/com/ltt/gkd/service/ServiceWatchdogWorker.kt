@@ -1,7 +1,6 @@
 package com.ltt.gkd.service
 
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -21,15 +20,10 @@ import com.ltt.gkd.App
 import com.ltt.gkd.R
 import com.ltt.gkd.util.Logger
 // SkipAccessibilityService 与本文件同包（com.ltt.gkd.service），无需 import
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 
 /**
@@ -66,33 +60,8 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
     private const val NOTIFY_MIN_INTERVAL_MS = 5 * 60 * 1000L // 5 分钟内只提醒一次
     /** §5.59 P0-2：启用但未绑定（crashed 态）的怀疑计时阈值——首次发现静默记录，持续超阈值才告警（瞬态绑定竞态不误报）。 */
     private const val SUSPECT_ALERT_MS = 30 * 60 * 1000L // 30 分钟内持续未绑定才告警
-    /**
-     * §5.59 P1-1：自动修复（fixA11y）最小间隔。
-     *
-     * 2026-11-19 调整：2 分钟 → 8 秒。真机日志显示敏感场景（银行/扫码/设置）结束后
-     * 系统会自行解除保护，但 2 分钟节流 + 路径A 5 分钟冷却叠加，最坏要等 6 分钟才恢复。
-     * 真正的防刷职责下沉到 [A11yFixer] 的自适应退避（连续被系统关闭时才拉长间隔），
-     * 这里只保留"防止同一轮多处调用重复触发"的最小间隔。
-     */
-    private const val FIX_MIN_INTERVAL_MS = 8_000L // 8 秒
-    /**
-     * 修复结果确认超时（毫秒）。
-     *
-     * 对齐 GKD `awaitA11yBinding`：不再盲等固定 3 秒，而是轮询真实连接时刻。
-     * 真机实证写入后 13~47ms 即重绑，2 秒足够；超时才判失败，避免误报触发二次写入。
-     */
-    private const val A11Y_CONFIRM_TIMEOUT_MS = 2_000L // 修复确认超时
     /** 上次发送无障碍恢复通知的时间戳（毫秒）；与监听告警冷却分离，互不压制。 */
     @Volatile private var lastA11yNotifyAt = 0L // 上次无障碍提醒时间（进程内去重）
-    /**
-     * 上次修复尝试时间戳（毫秒），持久化 + 原子闸门（S3）。
-     *
-     * 原实现是进程内 @Volatile Long：设计前提却是"进程随时被杀"，杀后闸门清零，
-     * 多入口会同时写 Secure 设置（审查 P0-#14）。改为 prefs 播种 + CAS 占用。
-     */
-    private val fixGate = AtomicLong(0L) // 修复节流闸门（毫秒时间戳）
-    /** 进程级修复作用域：onUnbind 时服务作用域已取消，修复不能挂在服务生命周期上。 */
-    private val fixScope = CoroutineScope(SupervisorJob() + Dispatchers.IO) // 进程级作用域
     /**
      * 恢复通知发送前的静默确认时长（毫秒）。
      *
@@ -106,7 +75,6 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
     /** 怀疑状态持久化文件（§5.59：进程被杀后怀疑计时必须跨进程存活，内存变量会被清零）。 */
     private const val PREFS_NAME = "watchdog_state" // SharedPreferences 文件名
     private const val KEY_A11Y_SUSPECT = "a11y_suspect_since" // 怀疑起始时间键
-    private const val KEY_LAST_FIX_AT = "last_fix_at" // 上次修复尝试时间键（S3 持久化节流）
 
     /**
      * 确保周期看门狗已排程（应用启动时调用）。
@@ -167,8 +135,8 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
                 Logger.d("看门狗检查：服务在连，无需提醒") // §5.40 C2 静默路径可观测
             } else { // 无障碍服务不在连，走完整检查链
                 val now = System.currentTimeMillis() // 当前时间
-                // §5.59 P1-1：特权通道可用时先自动修复（2 分钟节流），修复成功免告警
-                if (tryAutoFix(ctx, now)) { // 自动修复并已确认恢复
+                // 特权通道可用时先自动修复（统一协调者，8 秒节流），修复成功免告警
+                if (A11yRecovery.recover(ctx, A11yRecovery.Trigger.POLL)) { // 自动修复并已确认恢复
                     clearA11ySuspect(ctx) // 清怀疑
                     cancelRecoverNotification(ctx) // 清告警
                     Logger.i("看门狗：fixA11y 自动修复成功，服务已恢复") // 记录恢复
@@ -208,126 +176,6 @@ object ServiceWatchdog { // 看门狗对象：检查逻辑 + 排程入口
             if (it is kotlinx.coroutines.CancellationException) throw it
             Logger.w("看门狗检查异常", it)
         } // 异常记录日志
-    }
-
-    /**
-     * 掉绑当场触发一次修复（由 [SkipAccessibilityService.onUnbind] 调用）。
-     *
-     * 诊断包实证：写入 Secure 设置后系统 13~47ms 即重绑，而轮询路径最短 8 秒、
-     * 长则 30 秒（quick check）。onUnbind 是唯一零延迟的掉绑信号，值得单独一条通道；
-     * 8 秒节流与 A11yFixer 的自适应退避共同防止"修复-移除"循环被这条通道放大。
-     *
-     * @param context 任意上下文（内部转 applicationContext，避免持有服务引用）
-     */
-    fun requestImmediateFix(context: Context) { // 掉绑即时修复入口（非挂起）
-        val appContext = context.applicationContext // 进程级上下文
-        fixScope.launch { // 挂在进程级作用域：服务作用域此时已取消
-            runCatching {
-                val now = System.currentTimeMillis() // 当前墙钟
-                val privileged = A11yFixer.hasSecureSettingsPermission(appContext) ||
-                    A11yFixer.isShizukuAvailable() // 特权通道可用性（不在 onUnbind 里尝试 Shizuku 授权）
-                if (!privileged) { // 无特权通道
-                    Logger.d("event=a11y_unbind_fix skip reason=no_privilege") // 记录跳过
-                    return@launch // 交给告警路径
-                }
-                if (SkipAccessibilityService.instance != null) { // 已连上（别的通道刚修好）
-                    Logger.d("event=a11y_unbind_fix skip reason=connected") // 记录
-                    return@launch // 不占用修复窗口
-                }
-                if (!acquireFixSlot(appContext, now, privileged)) { // 节流闸门
-                    Logger.d("event=a11y_unbind_fix skip reason=throttled") // 记录跳过
-                    return@launch
-                }
-                val startedAt = SystemClock.elapsedRealtime() // 单调时钟起点
-                val executed = A11yFixer.fixA11yService(appContext) // 写设置
-                val connected = executed && awaitA11yConnected(startedAt, A11Y_CONFIRM_TIMEOUT_MS) // 确认真实重绑
-                Logger.i("event=a11y_unbind_fix executed=$executed connected=$connected") // 结构化结果
-            }.onFailure { Logger.w("onUnbind 立即修复失败", it) } // 兜底
-        }
-    }
-
-    /**
-     * 离开敏感场景时的即时修复（2026-12-03，由 [FreezeProbe] 的空窗打点触发）。
-     *
-     * 真机实测：离开系统设置页后要再等约 8 秒才写回——敏感场景内被门控跳过的尝试同样占用了
-     * 8 秒节流窗口，离开后只能等下一轮轮询。门控跳过并未真正写入设置，不应让用户再等一整轮，
-     * 故本入口不占节流窗口；防"写回→被移除"循环仍由 A11yFixer 的自适应退避与 mutex 保证。
-     */
-    suspend fun fixOnSceneExit(ctx: Context, from: String?, to: String?) {
-        if (SkipAccessibilityService.instance != null) return // 已连上
-        if (!A11yFixer.hasSecureSettingsPermission(ctx)) return // 无直写权限交给原有通道
-        // 退避是为"同一场景内反复被移除"准备的，换了场景就清零，不让上一场景的档位拖慢恢复
-        A11yFixer.resetBackoff(ctx)
-        val startedAt = SystemClock.elapsedRealtime() // 单调时钟起点
-        val executed = A11yFixer.fixA11yService(ctx) // 写设置（内部仍走敏感门控与退避）
-        val connected = executed && awaitA11yConnected(startedAt, A11Y_CONFIRM_TIMEOUT_MS)
-        Logger.i(
-            "event=a11y_scene_exit_fix from=$from to=$to " +
-                "executed=$executed connected=$connected cost=${SystemClock.elapsedRealtime() - startedAt}"
-        )
-    }
-
-    /**
-     * 原子占用一次修复机会（S3：持久化 + CAS）。
-     *
-     * 原实现"读 lastFixAt → 判定 → 写 lastFixAt"三步非原子，多入口并发可双写 Secure 设置
-     * （审查 P0-#14）；且闸门在内存，进程被杀后清零。现在以 prefs 值为初值做 CAS。
-     */
-    private fun acquireFixSlot(ctx: Context, now: Long, privileged: Boolean): Boolean {
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) // 持久化文件
-        fixGate.compareAndSet(0L, prefs.getLong(KEY_LAST_FIX_AT, 0L)) // 首次用持久化值播种
-        while (true) {
-            val cur = fixGate.get() // 当前闸门
-            if (cur > now) { // 系统时间被回拨：重置闸门，避免永远被节流
-                fixGate.set(now) // 重置
-                continue // 重新判定
-            }
-            if (!KeepAlivePolicy.shouldAttemptA11yFix( // 纯策略判定
-                    a11yConnected = false, // 调用前提即未连接
-                    privilegedAvailable = privileged, // 特权可用
-                    now = now, // 当前时间
-                    lastFixAt = cur, // 上次尝试
-                    minIntervalMs = FIX_MIN_INTERVAL_MS // 节流窗口
-                )
-            ) return false // 窗口内，拒绝
-            if (fixGate.compareAndSet(cur, now)) { // 抢占成功
-                prefs.edit().putLong(KEY_LAST_FIX_AT, now).apply() // 持久化（杀进程后仍生效）
-                return true // 允许本次修复
-            }
-        }
-    }
-
-    /**
-     * 等待无障碍服务真正连上。
-     *
-     * 不用 `instance != null`：系统复用实例重绑时引用可能尚未更新，且 UI 侧 connected
-     * 在"新实例已连、旧实例后断"的窗口里保持 true，会假确认。以单调时钟的
-     * [SkipAccessibilityService.lastConnectedAt] 与修复起点比较，才是"这次修复生效了"。
-     */
-    private suspend fun awaitA11yConnected(startedAtElapsed: Long, timeoutMs: Long): Boolean {
-        val deadline = startedAtElapsed + timeoutMs // 截止时刻
-        while (SystemClock.elapsedRealtime() < deadline) { // 轮询到超时
-            if (SkipAccessibilityService.lastConnectedAt > startedAtElapsed) return true // 本次修复后连上了
-            delay(50L) // 50ms 粒度：写入通常 13~47ms 生效
-        }
-        return SkipAccessibilityService.lastConnectedAt > startedAtElapsed // 最后一次判定
-    }
-
-    /**
-     * 尝试程序化自动修复无障碍服务（§5.59 P1-1，供 checkOnce 与 KeepAliveService 轮询共用）。
-     *
-     * 前提：特权通道可用（WRITE_SECURE_SETTINGS 直写或 Shizuku）+ 距上次尝试已过 [FIX_MIN_INTERVAL_MS]。
-     * 执行后等待真实重绑（最多 [A11Y_CONFIRM_TIMEOUT_MS]），返回是否已恢复。
-     */
-    suspend fun tryAutoFix(ctx: Context, now: Long): Boolean { // 自动修复入口
-        if (SkipAccessibilityService.instance != null) return true // 已连上：不消耗 8 秒修复窗口
-        val privileged = A11yFixer.hasSecureSettingsPermission(ctx) || A11yFixer.isShizukuAvailable() // 特权通道可用性
-        if (!acquireFixSlot(ctx, now, privileged)) return false // 节流窗口内直接返回
-        Logger.i("看门狗：特权通道可用，尝试 fixA11y 自动修复") // 记录尝试
-        val startedAt = SystemClock.elapsedRealtime() // 单调时钟起点
-        val executed = A11yFixer.fixA11yService(ctx) // 执行修复（写系统设置）
-        if (!executed) return false // 指令未执行成功直接返回
-        return awaitA11yConnected(startedAt, A11Y_CONFIRM_TIMEOUT_MS) // 超时等待确认
     }
 
     /** 无障碍告警发送（§5.40 E1：5 分钟冷却去重；§5.63：先等 60 秒确认，过滤自愈误报）。 */
