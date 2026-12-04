@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -208,7 +209,10 @@ internal fun ServiceStatusScreen(context: Context, onBack: () -> Unit, autoRefre
                 )
                 profile.tips.filter { it.isNotBlank() }.forEach { tip ->
                     FoxDivider()
-                    FoxRow(title = "${profile.brandName} 建议", subtitle = tip, trailing = FoxTrailing.Value(""))
+                    FoxRow(
+                        title = "${profile.brandName} 建议", subtitle = tip, icon = Icons.Filled.Lightbulb,
+                        iconTint = MaterialTheme.colorScheme.primary, trailing = FoxTrailing.Value("")
+                    )
                 }
             }
             FoxNote("vivo 开启无障碍后会弹出「允许 / 卸载 / 禁止」，请选「允许」；直接返回会被系统当作拒绝。")

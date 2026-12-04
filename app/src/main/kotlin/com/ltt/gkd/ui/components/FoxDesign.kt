@@ -152,11 +152,9 @@ fun FoxRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) {
+        if (icon != null) { // 无图标时不留空位（日志页曾出现左侧空白）
             Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(18.dp))
-        } else {
-            Spacer(Modifier.width(40.dp))
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.IosShare
@@ -154,6 +155,8 @@ fun LogViewerScreen() { // 日志查看主组件
             Column(Modifier.fillMaxSize().padding(12.dp)) { // 纵向容器
                 FoxRow( // 详细日志：只在排查问题时开启
                     title = "详细日志",
+                    icon = Icons.Filled.BugReport,
+                    iconTint = MaterialTheme.colorScheme.primary,
                     subtitle = "额外记录调试级日志，排查问题时开启；平时关闭更省电",
                     trailing = FoxTrailing.Toggle(verbose) { on ->
                         Logger.refresh(on) // 立即影响当前进程
