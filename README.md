@@ -4,8 +4,9 @@ Android 无障碍自动跳过开屏广告的个人项目，仅自用与私下分
 
 ## 功能概览
 
-- 无障碍控件树匹配 + OCR 兜底（ML Kit 中文识别）跳过开屏广告
-- 通知管理：按关键词/正则过滤通知（需通知使用权）
+- 开屏广告跳过：开屏 6 秒窗口内快速查找"跳过"文案、四角倒计时与描述/ID 按钮，安全闸 + 点击复核（不做 OCR）
+- 无障碍被系统移除后自动恢复：换到非敏感应用即写回（需 WRITE_SECURE_SETTINGS），自动学习会移除无障碍的场景
+- 通知管理：按推送分类、渠道名、标准分类与关键词静默营销通知，验证码/取件码/来电强制放行（需通知使用权）
 - 订阅规则（Gist / HTTPS 直链），支持多源与定时更新
 - 跳过历史、应用打开记录、诊断日志与诊断包导出
 
@@ -49,10 +50,12 @@ keyPassword=...
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` | 保活前台服务（仅双服务不健康时运行） |
 | `RECEIVE_BOOT_COMPLETED` | 重启后恢复保活 |
 | `INTERNET` / `ACCESS_NETWORK_STATE` | 订阅规则、Gist 上传 |
-| `QUERY_ALL_PACKAGES` | 应用列表/白名单展示（非应用商店分发，自用） |
+| `QUERY_ALL_PACKAGES` | 应用列表/白名单展示、桌面与系统浮层判定（非应用商店分发，自用） |
+| `PACKAGE_USAGE_STATS` | 判断前台应用（敏感场景门控、换场景即恢复；需用户在系统设置授予） |
+| `WRITE_SECURE_SETTINGS` | 无障碍被系统移除后写回启用列表（只能经 adb 或 Shizuku 一次性授予） |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | 引导加入电池白名单（不静默修改） |
 
-不申请 `WRITE_SECURE_SETTINGS`，不内置 Shizuku 特权改写通知使用权的路径。
+Shizuku 只用于一次性 `pm grant WRITE_SECURE_SETTINGS`，不常驻特权进程。
 
 ## 数据与隐私
 
@@ -65,5 +68,6 @@ keyPassword=...
 
 - 仅支持竖屏（跳过场景以竖屏为主，横屏适配不在范围内）；仅提供简体中文，不含多语言
 - 无法保证 `NotificationListenerService` 永不被系统解绑；掉线后依靠重绑退避 + 告警通知 + 一键重绑
-- ColorOS 等 OEM 的后台管控需要用户在系统设置中手动加白
+- ColorOS / OriginOS 等 OEM 的后台管控需要用户在系统设置中手动加白；vivo i管家会在设置与支付界面移除未知无障碍应用，离开后自动恢复
+- 仅 vivo 机型实测，其他品牌待实机验证（检查清单见 docs）
 - 订阅规则禁止 `BACK` 动作；远程正则通过静态 ReDoS 检查
