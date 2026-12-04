@@ -45,6 +45,30 @@ class NotificationGuardrailTest {
         )) // 正文护栏词胜出
     }
 
+    // ---------- 2026-12-04：vivo 营销渠道上弱护栏词不护（真机：中国移动"一笔话费补贴待入账"被"话费"护住） ----------
+
+    private fun onChannel(channel: String, title: String) =
+        IncomingNotification(packageName = "com.x", channelId = channel, title = title)
+
+    @Test
+    fun `vivo营销渠道上的弱护栏词不护`() {
+        assertFalse(NotificationFilterEngine.isProtectedByGuardrail(onChannel("VPushChannel_4", "一笔话费补贴待入账")))
+        assertFalse(NotificationFilterEngine.isProtectedByGuardrail(onChannel("VPushChannel_0", "下单立减，支付享优惠")))
+        assertFalse(NotificationFilterEngine.isProtectedByGuardrail(onChannel("VPushChannel_6", "你的专属账单福利")))
+    }
+
+    @Test
+    fun `vivo营销渠道上的验证码仍受保护`() {
+        assertTrue(NotificationFilterEngine.isProtectedByGuardrail(onChannel("VPushChannel_0", "您的验证码是 123456")))
+        assertTrue(NotificationFilterEngine.isProtectedByGuardrail(onChannel("VPushChannel_6", "取件码 6-2-3001")))
+    }
+
+    @Test
+    fun `非营销渠道的弱护栏词照常保护`() {
+        assertTrue(NotificationFilterEngine.isProtectedByGuardrail(onChannel("VPushChannel_1", "欠费提醒：话费余额不足")))
+        assertTrue(NotificationFilterEngine.isProtectedByGuardrail(onChannel("ORDER", "支付成功")))
+    }
+
     // ---------- 敏感应用硬豁免 ----------
 
     @Test

@@ -1,5 +1,6 @@
 package com.ltt.gkd.notification.engine
 
+import com.ltt.gkd.notification.data.NotificationActionType
 import com.ltt.gkd.notification.data.NotificationRule
 
 /**
@@ -68,6 +69,21 @@ class NotificationFilterEngine {  // 通知过滤引擎类
         return sortedEnabledRules(rules).firstOrNull { matches(it, incoming) }
     }
 
+    /**
+     * 通知栏补扫（2026-12-04）：对现存通知判定，只返回会被取消（SILENCE/DISMISS）的通知。
+     * 监听断开或进程冻结期间到达的通知收不到 onNotificationPosted，重连后由此补清。
+     *
+     * @param active 现存通知（系统 key → 快照）
+     * @return 需取消的通知 key 与命中规则
+     */
+    fun sweep(
+        rules: List<NotificationRule>,
+        active: List<Pair<String, IncomingNotification>>
+    ): List<Pair<String, NotificationRule>> = active.mapNotNull { (key, incoming) ->
+        val hit = evaluate(rules, incoming) ?: return@mapNotNull null
+        if (hit.action == NotificationActionType.SILENCE || hit.action == NotificationActionType.DISMISS) key to hit else null
+    }
+
     companion object {  // 纯函数匹配与护栏（companion 便于单测直接调用）
 
         /**
@@ -76,19 +92,32 @@ class NotificationFilterEngine {  // 通知过滤引擎类
          * 选取原则：只收录"误杀即真实损失"的高危词——验证码/支付/订单/快递/来电；
          * 不收录低危词（避免护栏过宽反向掩护营销，如"福利/补贴"绝不进护栏）。
          */
-        private val GUARDRAIL_KEYWORDS = listOf(  // 护栏关键词表
+        private val GUARDRAIL_KEYWORDS = listOf(  // 强护栏：任何渠道都放行
             "验证码",  // 短信验证码
             "动态码",  // 动态口令
             "校验码",  // 校验码
             "动态密码",  // 动态密码
             "取件码",  // 快递取件码
+            "来电"  // 来电提醒
+        )  // 护栏关键词列表
+
+        /**
+         * 弱护栏（2026-12-04 拆分）：营销文案也常用这些词（"话费补贴""支付享优惠"），
+         * 只在非营销渠道生效；来自 [MARKETING_CHANNELS] 的通知不受其保护。
+         */
+        private val WEAK_GUARDRAIL_KEYWORDS = listOf(
             "支付",  // 支付结果/待支付
             "订单",  // 订单状态
             "快递",  // 快递物流
-            "来电",  // 来电提醒
             "话费",  // 话费余额/充值（运营商关键通知）
             "账单"  // 账单出账（金融关键通知）
-        )  // 护栏关键词列表
+        )
+
+        /**
+         * vivo 推送的营销分类渠道（各应用编号统一，2026-12-04 真机 dumpsys 核实）：
+         * VPushChannel_0 运营消息 / _4 精彩消息 / _6 推荐消息；_1 系统消息、_2 即时消息不在此列。
+         */
+        private val MARKETING_CHANNELS = setOf("VPushChannel_0", "VPushChannel_4", "VPushChannel_6")
 
         /**
          * 敏感应用硬豁免包名（§10.5 N2-a 任务③）：这些应用的**全部通知**永不参与过滤。
@@ -112,9 +141,9 @@ class NotificationFilterEngine {  // 通知过滤引擎类
          */
         fun isProtectedByGuardrail(incoming: IncomingNotification): Boolean {  // 护栏判定方法
             if (incoming.packageName in EXEMPT_PACKAGES) return true  // 敏感应用全部豁免
-            return GUARDRAIL_KEYWORDS.any { kw ->  // 遍历护栏关键词
-                incoming.title.contains(kw) || incoming.text.contains(kw)  // 标题或正文包含即受保护
-            }
+            val hit = { kw: String -> incoming.title.contains(kw) || incoming.text.contains(kw) }  // 标题或正文包含
+            if (GUARDRAIL_KEYWORDS.any(hit)) return true  // 强护栏
+            return incoming.channelId !in MARKETING_CHANNELS && WEAK_GUARDRAIL_KEYWORDS.any(hit)  // 弱护栏不护营销渠道
         }
 
         /**

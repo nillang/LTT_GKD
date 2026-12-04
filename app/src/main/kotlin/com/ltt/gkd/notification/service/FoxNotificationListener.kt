@@ -57,6 +57,12 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
         .stateIn(scope, SharingStarted.Eagerly, false)  // 常驻收集为 StateFlow，默认 false
 
     /**
+     * 最新组装规则（2026-12-04）：onEach 内 [rulesFlow].value 尚未更新（真机补扫读到 0 条），
+     * 回放/补扫/判定统一读此字段。须声明在 rulesFlow 之前，避免收集先于字段初始化执行。
+     */
+    @Volatile private var latestRules: List<NotificationRule> = emptyList()
+
+    /**
      * 生效规则内存快照（§10.5 N2-a 任务④）：**模式组装流**——
      * 当前拦截模式（DataStore）与用户自定义规则（DataStore）任一变化时，
      * 经 NotificationModeStore.assemble 组合出"预置模式规则（动作已覆盖）⊕ 用户规则（优先级提升）"，
@@ -68,6 +74,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
     ) { modeId, userRules ->  // 任一上游变化即重组
         App.get().notificationModes.assemble(modeId, userRules)  // 组装（动作覆盖 + 优先级提升在此完成）
     }.onEach { rules ->  // 组装结果观测（§5.44）：消除"规则 0 条就绪"冷启动竞态盲区
+        latestRules = rules  // 先于回放/补扫更新
         Logger.i("通知规则组装完成：生效 ${rules.size} 条")  // 记录生效规则数（仅数量，不含内容）
         if (!rulesReady) {  // 首次真实发射（不是 stateIn 的初始 emptyList）
             rulesReady = true  // 标记就绪
@@ -82,6 +89,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
                         .onFailure { Logger.w("暂存通知回放异常", it) }  // 单条失败不影响后续
                 }
             }
+            if (instance === this) sweepActive()  // 已连接：补扫通知栏现存通知
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())  // 常驻收集为 StateFlow，默认空列表
 
@@ -126,7 +134,8 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
         super.onListenerConnected()  // 调用父类
         instance = this  // 系统重新绑定后实例必须恢复（断连时已清空）
         ListenerHealthCoordinator.onConnected(this)  // 心跳落盘 + 清退避 + 撤销告警
-        Logger.i("event=listener_connected rules=${rulesFlow.value.size}")  // 结构化事件：连接与规则数
+        Logger.i("event=listener_connected rules=${latestRules.size}")  // 结构化事件：连接与规则数
+        if (rulesReady) sweepActive()  // 规则未就绪时由首次规则发射处补扫
     }
 
     override fun onListenerDisconnected() {  // 监听断开回调（用户撤销/系统解绑）
@@ -165,14 +174,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
             if (sbn.packageName == packageName) return  // 自我短路：小狐自身通知（跳过提示/看门狗引导）不处理，防自我干扰
             ListenerHealthCoordinator.recordDelivery(this)  // 心跳：最近送达时间（60s 节流落盘）
             if (!enabledFlow.value) return  // 总开关关闭，不处理（也不落库）
-            val incoming = IncomingNotification(  // 解析为引擎快照（解耦 StatusBarNotification）
-                packageName = sbn.packageName ?: "",  // 来源包名
-                channelId = sbn.notification?.channelId ?: "",  // 渠道 ID（API 26+ 必有；极旧风格可能 null）
-                title = sbn.notification?.extras  // 取通知 extras
-                    ?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: "",  // 标题（可能空）
-                text = sbn.notification?.extras  // 取通知 extras
-                    ?.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() ?: ""  // 正文（可能空）
-            )
+            val incoming = toIncoming(sbn)  // 解析为引擎快照（解耦 StatusBarNotification）
             if (!rulesReady) {  // 审查 P0-#13：规则尚未完成首次加载
                 val added = synchronized(pendingLock) {  // 有界暂存
                     if (pendingNotifications.size < MAX_PENDING) {
@@ -191,6 +193,37 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
         }.onFailure { Logger.w("处理通知异常", it) }  // 异常仅记日志，不崩服务
     }
 
+    private fun toIncoming(sbn: StatusBarNotification) = IncomingNotification(
+        packageName = sbn.packageName ?: "",  // 来源包名
+        channelId = sbn.notification?.channelId ?: "",  // 渠道 ID（API 26+ 必有；极旧风格可能 null）
+        title = sbn.notification?.extras  // 取通知 extras
+            ?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: "",  // 标题（可能空）
+        text = sbn.notification?.extras  // 取通知 extras
+            ?.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() ?: ""  // 正文（可能空）
+    )
+
+    @Volatile private var lastSweepAt = -SWEEP_MIN_GAP_MS  // 上次补扫（elapsedRealtime）
+
+    /**
+     * 通知栏补扫（2026-12-04）：监听断开/进程被冻结期间到达的通知收不到 onNotificationPosted，
+     * 重连（且规则就绪）后对现存通知补做一次判定，只取消命中静默/清除的，放行的不落库避免重复。
+     */
+    private fun sweepActive() {
+        if (!enabledFlow.value) return  // 总开关关闭
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastSweepAt < SWEEP_MIN_GAP_MS) return  // 真机：连接回调与规则就绪同时触发，同一毫秒补扫两次
+        lastSweepAt = now
+        runCatching {
+            val active = activeNotifications.orEmpty()
+                .filter { it.packageName != packageName }  // 跳过小狐自身通知
+                .map { it.key to toIncoming(it) }
+            val targets = engine.sweep(latestRules, active)
+            val byKey = active.toMap()
+            targets.forEach { (key, rule) -> executeAction(key, byKey.getValue(key), rule) }
+            Logger.i("event=listener_sweep active=${active.size} cancelled=${targets.size}")
+        }.onFailure { Logger.w("通知栏补扫失败", it) }
+    }
+
     /**
      * 单条通知的匹配与动作执行（冷启动回放也走这里）。
      *
@@ -198,7 +231,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
      * @param key 系统通知 key（取消时使用）
      */
     private fun processNotification(incoming: IncomingNotification, key: String) {  // 匹配并执行
-        val rules = rulesFlow.value  // 读规则内存快照
+        val rules = latestRules  // 读规则内存快照
         if (rules.isEmpty()) {  // 无规则不处理（省电；放行通知一律不落库，见类注释）
             logUnmatchedSampled(incoming.packageName, incoming.channelId, "无规则放行")  // §5.44 采样：规则未就绪
             return
@@ -315,6 +348,9 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
     companion object {  // 静态成员：运行实例与权限状态检测（UI/看门狗共用）
         /** 暂存上限：冷启动窗口只有几十毫秒，20 条足够覆盖且不会造成明显内存占用。 */
         private const val MAX_PENDING = 20
+
+        /** 补扫最小间隔：同一次重连只补扫一次。 */
+        private const val SWEEP_MIN_GAP_MS = 2_000L
 
         /** 当前运行的服务实例（@Volatile 保证跨线程可见，对齐 SkipAccessibilityService.instance 模式）。 */
         @Volatile var instance: FoxNotificationListener? = null  // 运行实例，null = 未连接

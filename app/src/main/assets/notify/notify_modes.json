@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "modes": [
     {
       "id": "smart",
@@ -183,6 +183,22 @@
           "id": "preset_smart_oplus_content",
           "name": "OPPO内容推送分类",
           "channelId": "push_oplus_category_content",
+          "keywords": [],
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_vivo_0",
+          "name": "vivo运营消息分类",
+          "channelId": "VPushChannel_0",
+          "keywords": [],
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_smart_vivo_6",
+          "name": "vivo推荐消息分类",
+          "channelId": "VPushChannel_6",
           "keywords": [],
           "priority": 75,
           "action": "SILENCE"
@@ -737,6 +753,30 @@
           "id": "preset_standard_oplus_content",
           "name": "OPPO内容推送分类",
           "channelId": "push_oplus_category_content",
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_standard_vivo_0",
+          "name": "vivo运营消息分类",
+          "channelId": "VPushChannel_0",
+          "keywords": [],
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_standard_vivo_6",
+          "name": "vivo推荐消息分类",
+          "channelId": "VPushChannel_6",
+          "keywords": [],
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_standard_vivo_4",
+          "name": "vivo精彩消息分类",
+          "channelId": "VPushChannel_4",
+          "keywords": [],
           "priority": 75,
           "action": "SILENCE"
         },
@@ -1328,6 +1368,30 @@
           "id": "preset_strict_oplus_content",
           "name": "OPPO内容推送分类",
           "channelId": "push_oplus_category_content",
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_vivo_0",
+          "name": "vivo运营消息分类",
+          "channelId": "VPushChannel_0",
+          "keywords": [],
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_vivo_6",
+          "name": "vivo推荐消息分类",
+          "channelId": "VPushChannel_6",
+          "keywords": [],
+          "priority": 75,
+          "action": "SILENCE"
+        },
+        {
+          "id": "preset_strict_vivo_4",
+          "name": "vivo精彩消息分类",
+          "channelId": "VPushChannel_4",
+          "keywords": [],
           "priority": 75,
           "action": "SILENCE"
         },

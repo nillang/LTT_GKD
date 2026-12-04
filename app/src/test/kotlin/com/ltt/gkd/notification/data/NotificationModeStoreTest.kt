@@ -146,6 +146,36 @@ class NotificationModeStoreTest {
         assertNull(hit) // 护栏强制放行——任何规则都不可拦
     }
 
+    // ---------- 2026-12-04 vivo 推送分类（VPushChannel_N 编号各应用统一） ----------
+
+    private fun vivo(channel: String, title: String = "普通内容") =
+        IncomingNotification(packageName = "com.any.app", channelId = channel, title = title)
+
+    @Test
+    fun `三个模式都静默vivo运营与推荐消息`() {
+        for (mode in listOf("smart", "standard", "strict")) {
+            val rules = store.assemble(mode, emptyList())
+            assertNotNull("$mode 运营消息", engine.evaluate(rules, vivo("VPushChannel_0")))
+            assertNotNull("$mode 推荐消息", engine.evaluate(rules, vivo("VPushChannel_6")))
+        }
+    }
+
+    @Test
+    fun `精彩消息只在标准与严格模式静默`() {
+        assertNull(engine.evaluate(store.assemble("smart", emptyList()), vivo("VPushChannel_4")))
+        assertNotNull(engine.evaluate(store.assemble("standard", emptyList()), vivo("VPushChannel_4")))
+        assertNotNull(engine.evaluate(store.assemble("strict", emptyList()), vivo("VPushChannel_4")))
+    }
+
+    @Test
+    fun `vivo系统消息与即时消息不按渠道静默`() {
+        for (mode in listOf("smart", "standard", "strict")) {
+            val rules = store.assemble(mode, emptyList())
+            assertNull("$mode 系统消息", engine.evaluate(rules, vivo("VPushChannel_1", "欠费提醒")))
+            assertNull("$mode 即时消息", engine.evaluate(rules, vivo("VPushChannel_2", "你有一条新消息")))
+        }
+    }
+
     @Test
     fun `端到端用户规则胜过预置词库`() {
         // 用户建 LOG_ONLY 规则观察某营销词，预置词库会对同一词 SILENCE——用户意图（更高优先级）胜出
