@@ -7,7 +7,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.ltt.gkd.App
-import com.ltt.gkd.ui.guide.KeepAliveGuideActivity
+import com.ltt.gkd.ui.status.ServiceStatusActivity
 import com.ltt.gkd.util.ForegroundResolver
 import com.ltt.gkd.util.Logger
 import com.ltt.gkd.util.OemSettingsIntents
@@ -113,7 +113,7 @@ object FreezeProbe {
         val open = PendingIntent.getActivity(
             context,
             NOTIFY_ID,
-            Intent(context, KeepAliveGuideActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(context, ServiceStatusActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val text = "无障碍断开后小狐被系统冻结，无法自动恢复。请在 设置 → 电池 → 后台耗电管理 中把小狐设为「允许后台耗电」。"

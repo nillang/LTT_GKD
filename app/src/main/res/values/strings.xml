@@ -36,19 +36,7 @@
     <string name="listener_alert_settings_action">通知使用权</string>
     <string name="listener_disabled_title">通知监听未授权</string>
     <string name="listener_disabled_text">系统未启用小狐的通知使用权，通知过滤无法工作。点击前往授权。</string>
-    <string name="listener_health_title">服务健康</string>
-    <string name="listener_health_status_on">监听正常</string>
-    <string name="listener_health_status_off">监听已断开</string>
-    <string name="listener_health_status_disabled">未授权通知使用权</string>
-    <string name="listener_health_rebind">立即重绑</string>
-    <string name="listener_health_recheck">重新检测</string>
-    <string name="listener_health_settings">打开通知使用权设置</string>
-    <string name="listener_health_last_connected">最近连接：%1$s</string>
-    <string name="listener_health_disconnect_count">累计断开：%1$d 次</string>
-    <string name="listener_health_last_reason">最近原因：%1$s</string>
-    <string name="listener_health_attempts">重绑尝试：%1$d 次（%2$s）</string>
-    <string name="listener_health_last_delivery">最近通知：%1$s</string>
-    <string name="listener_health_self_check">后台限制自检结果</string>
+    <string name="listener_health_title">服务状态</string>
 
     <!-- 前台常驻通知（无障碍服务保活用，低重要性静默） -->
     <string name="notification_foreground_text">广告自动跳过服务正在监听应用窗口</string>

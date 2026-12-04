@@ -1,6 +1,7 @@
 ﻿package com.ltt.gkd.ui.history
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -47,24 +47,22 @@ import com.ltt.gkd.ui.theme.AccentAmber
 import com.ltt.gkd.ui.theme.AccentBlue
 import com.ltt.gkd.ui.theme.AccentOrange
 import com.ltt.gkd.ui.theme.AccentPurple
-import com.ltt.gkd.ui.theme.BlueBadgeBg
-import com.ltt.gkd.ui.theme.OrangeBadgeBg
-import com.ltt.gkd.ui.theme.PurpleBadgeBg
 import com.ltt.gkd.ui.theme.AmberBadgeBg
-import com.ltt.gkd.ui.theme.DarkBlueBadgeBg
-import com.ltt.gkd.ui.theme.DarkOrangeBadgeBg
-import com.ltt.gkd.ui.theme.DarkPurpleBadgeBg
-import com.ltt.gkd.ui.theme.DarkAmberBadgeBg
+import com.ltt.gkd.ui.theme.BlueBadgeBg
+import com.ltt.gkd.ui.theme.DarkAccentAmber
 import com.ltt.gkd.ui.theme.DarkAccentBlue
 import com.ltt.gkd.ui.theme.DarkAccentOrange
 import com.ltt.gkd.ui.theme.DarkAccentPurple
-import com.ltt.gkd.ui.theme.DarkAccentAmber
-import androidx.compose.foundation.isSystemInDarkTheme
-import com.ltt.gkd.util.launchSafe
-import kotlinx.coroutines.flow.Flow
+import com.ltt.gkd.ui.theme.DarkAmberBadgeBg
+import com.ltt.gkd.ui.theme.DarkBlueBadgeBg
+import com.ltt.gkd.ui.theme.DarkOrangeBadgeBg
+import com.ltt.gkd.ui.theme.DarkPurpleBadgeBg
+import com.ltt.gkd.ui.theme.OrangeBadgeBg
+import com.ltt.gkd.ui.theme.PurpleBadgeBg
 import com.ltt.gkd.util.formatNumber
 import com.ltt.gkd.util.relativeTime
 import kotlin.math.abs
+import kotlinx.coroutines.flow.Flow
 
 /**
  * 跳过记录页（UI v5 ②）。
@@ -80,7 +78,8 @@ import kotlin.math.abs
 fun HistoryScreen( // 跳过记录主组件
     history: SkipHistoryStore, // 历史存储
     totalSkipFlow: Flow<Int>, // 累计跳过流
-    onBack: () -> Unit // 返回回调
+    onBack: () -> Unit, // 返回回调
+    onResetTotal: () -> Unit = {} // 清空时一并重置累计次数（2026-12-04：取代首页「重置」按钮）
 ) {
     val records by history.records.collectAsState() // 收集记录流
     val total by totalSkipFlow.collectAsState(initial = 0) // 收集累计流，默认 0
@@ -95,10 +94,11 @@ fun HistoryScreen( // 跳过记录主组件
         AlertDialog( // 对话框
             onDismissRequest = { showClearDialog = false }, // 关闭即清空状态
             title = { Text("清空跳过记录") },
-            text = { Text("将清空全部历史记录（累计跳过次数不变），确定继续吗？") }, // 内容
+            text = { Text("将清空全部跳过记录，并把累计跳过次数归零，确定继续吗？") }, // 内容
             confirmButton = { // 确认按钮
                 TextButton(onClick = { // 点击清空
                     history.clear() // 清空记录
+                    onResetTotal() // 累计次数归零
                     showClearDialog = false // 关闭对话框
                 }) { Text("清空") }
             },
@@ -118,7 +118,7 @@ fun HistoryScreen( // 跳过记录主组件
                     }
                 },
                 actions = { // 操作区
-                    if (records.isNotEmpty()) { // 有记录才显示清空
+                    if (records.isNotEmpty() || total > 0) { // 有记录或累计不为零才显示清空
                         IconButton(onClick = { showClearDialog = true }) { // 点击弹对话框
                             Icon(Icons.Filled.DeleteOutline, contentDescription = "清空记录") // 删除图标
                         }

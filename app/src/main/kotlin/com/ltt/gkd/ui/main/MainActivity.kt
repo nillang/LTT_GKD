@@ -46,16 +46,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ltt.gkd.App
 import com.ltt.gkd.data.rule.RuleRepository
 import com.ltt.gkd.data.rule.RuleSet
-import com.ltt.gkd.service.SubscriptionScheduler
 import com.ltt.gkd.notification.service.FoxNotificationListener
 import com.ltt.gkd.notification.ui.NotificationActivity
 import com.ltt.gkd.notification.ui.NotificationRecordActivity
 import com.ltt.gkd.service.SkipAccessibilityService
+import com.ltt.gkd.service.SubscriptionScheduler
 import com.ltt.gkd.ui.app.AppListActivity
 import com.ltt.gkd.ui.history.HistoryScreen
-import com.ltt.gkd.ui.health.ListenerHealthActivity
-import com.ltt.gkd.ui.log.LogViewerActivity
 import com.ltt.gkd.ui.launch.AppLaunchActivity
+import com.ltt.gkd.ui.log.LogViewerActivity
 import com.ltt.gkd.ui.rule.RuleEditActivity
 import com.ltt.gkd.ui.rule.RulesScreen
 import com.ltt.gkd.ui.settings.SettingsScreen
@@ -121,11 +120,9 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                     mutableStateOf(FoxNotificationListener.isPermissionGranted(this@MainActivity)) // 初始检测
                 }
                 // 系统通知权限（Android 13+ POST_NOTIFICATIONS）：掉线告警/跳过提示依赖它
-                var postNotifGranted by remember { mutableStateOf(hasPostNotificationPermission()) } // 初始检测
                 val postNotifLauncher = rememberLauncherForActivityResult( // 系统权限请求器
                     ActivityResultContracts.RequestPermission() // 契约：请求单个运行时权限
                 ) { granted -> // 结果回调
-                    postNotifGranted = granted // 刷新状态
                     if (!granted) toast("通知权限未开启：掉线提醒与跳过提示将无法显示") // 拒绝只影响提示，不阻断核心功能
                 }
                 LaunchedEffect(Unit) { // 仅在首次启动请求一次，避免每次启动骚扰
@@ -150,7 +147,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                     app.settings.setKeepAliveGuideDone(true)
                     runCatching {
                         startActivity(
-                            Intent(this@MainActivity, com.ltt.gkd.ui.guide.KeepAliveGuideActivity::class.java)
+                            Intent(this@MainActivity, com.ltt.gkd.ui.status.ServiceStatusActivity::class.java)
                         )
                     }.onFailure { com.ltt.gkd.util.Logger.d("保活体检引导打开失败", it) }
                 }
@@ -180,7 +177,6 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                 servicePending = false // 已开启，无需过渡态
                             }
                             notifGranted = FoxNotificationListener.isPermissionGranted(this@MainActivity) // 刷新通知权限状态（§10.3）
-                            postNotifGranted = hasPostNotificationPermission() // 刷新系统通知权限（用户可能从系统设置返回）
                             // 重新加载规则：重新读取设备应用列表，让"新安装应用"的规则从待激活状态自动进入生效列表
                             app.appScope.launch { repo.reload() } // 异步重载规则（含已安装应用过滤）
                         }
@@ -268,7 +264,8 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                     HistoryScreen( // 挂载跳过记录页
                         history = app.history, // 传入跳过历史存储
                         totalSkipFlow = app.settings.totalSkipCount, // 传入累计跳过流
-                        onBack = { showHistory = false } // 返回即关闭跳过记录页
+                        onBack = { showHistory = false }, // 返回即关闭跳过记录页
+                        onResetTotal = { app.appScope.launch { app.settings.resetTotalSkip() } } // 清空时累计归零
                     )
                 } else { // 否则显示主框架
                     Scaffold( // 使用 Scaffold 搭建骨架
@@ -318,13 +315,7 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                     onToggleService = { // 点击电源按钮/去系统设置按钮
                                         openA11ySettingsWithHint() // 带确认弹窗提示的跳转，内部已兜底失败提示
                                     },
-                                    onViewHistory = { showHistory = true }, // 查看历史按钮
-                                    onResetTotal = { // 重置累计按钮
-                                        app.appScope.launch { // 异步重置
-                                            app.settings.resetTotalSkip() // 清零
-                                            toast("累计跳过已清零") // 明确结果反馈，避免"点了没反应"
-                                        }
-                                    }
+                                    onViewHistory = { showHistory = true } // 点「累计跳过」查看记录
                                 )
                                 1 -> RulesScreen( // 规则页
                                     repo = repo, // 规则仓库
@@ -343,66 +334,32 @@ class MainActivity : ComponentActivity() { // 主 Activity，继承 ComponentAct
                                     },
                                     onPreviewBuiltIn = { name -> repo.readBuiltInRaw(name) } // 预览内置规则
                                 )
-                                2 -> SettingsScreen( // 设置页
-                                    settings = app.settings, // 设置存储
-                                    serviceOn = serviceOn, // 服务状态
-                                    onOpenAccessibility = { // 开启无障碍
-                                        openA11ySettingsWithHint() // 带确认弹窗提示的跳转
-                                    },
-                                    onOpenLogs = { // 打开日志
-                                        openActivitySafely( // 跳转失败时提示而不是静默无响应
-                                            LogViewerActivity::class.java, // 目标类
-                                            "无法打开日志页，请稍后重试" // 失败提示
-                                        )
-                                    },
-                                    onOpenWhitelist = { // 打开白名单
-                                        openActivitySafely( //
-                                            AppListActivity::class.java, // 目标类
-                                            "无法打开应用白名单页，请稍后重试" // 失败提示
-                                        )
-                                    },
-                                    onOpenLaunchHistory = { // 打开应用打开记录
-                                        openActivitySafely( //
-                                            AppLaunchActivity::class.java, // 目标类
-                                            "无法打开应用打开记录页，请稍后重试" // 失败提示
-                                        )
-                                    },
-                                    notifGranted = notifGranted, // 通知访问权限状态（§10.3）
-                                    onOpenNotifPermission = { // 跳系统"通知使用权"授权页（§10.3）
-                                        startActivity( // 启动系统设置
-                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) // 通知监听授权列表 Action
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈
-                                        )
-                                    },
-                                    onOpenNotifications = { // 打开通知管理页（§10.3）
-                                        openActivitySafely( //
-                                            NotificationActivity::class.java, // 目标类
-                                            "无法打开过滤详情页，请稍后重试" // 失败提示
-                                        )
-                                    },
-                                    onOpenListenerHealth = { // 打开服务健康页（P0）
-                                        openActivitySafely( //
-                                            ListenerHealthActivity::class.java, // 目标类
-                                            "无法打开服务健康页，请稍后重试" // 失败提示
-                                        )
-                                    },
-                                    postNotifGranted = postNotifGranted, // 系统通知权限状态
-                                    onOpenKeepAliveGuide = { // 打开保活体检页（2026-11-19）
+                                2 -> SettingsScreen( // 设置页（2026-12-04 UI 重构：4 张功能卡片）
+                                    settings = app.settings,
+                                    onOpenStatus = {
                                         openActivitySafely(
-                                            com.ltt.gkd.ui.guide.KeepAliveGuideActivity::class.java,
-                                            "无法打开保活体检页，请稍后重试"
+                                            com.ltt.gkd.ui.status.ServiceStatusActivity::class.java,
+                                            "无法打开服务状态页，请稍后重试"
                                         )
                                     },
-                                    onRequestPostNotif = { // 设置页点击"开启通知权限"
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) { // Android 13+
-                                            postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) // 运行时权限请求
-                                        } else { // 旧系统无运行时权限，只能跳应用通知设置
-                                            startActivity(
-                                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS) // 应用通知设置页
-                                                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName) // 指定本应用
-                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // 新任务栈
-                                            )
-                                        }
+                                    onOpenWhitelist = {
+                                        openActivitySafely(AppListActivity::class.java, "无法打开应用白名单页，请稍后重试")
+                                    },
+                                    onOpenLaunchHistory = {
+                                        openActivitySafely(AppLaunchActivity::class.java, "无法打开应用打开记录页，请稍后重试")
+                                    },
+                                    notifGranted = notifGranted, // 通知使用权（ON_RESUME 刷新）
+                                    onOpenNotifPermission = { // 系统"通知使用权"授权页
+                                        startActivity(
+                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    },
+                                    onOpenNotifications = {
+                                        openActivitySafely(NotificationActivity::class.java, "无法打开拦截模式与规则页，请稍后重试")
+                                    },
+                                    onOpenLogs = {
+                                        openActivitySafely(LogViewerActivity::class.java, "无法打开日志页，请稍后重试")
                                     }
                                 )
                             }

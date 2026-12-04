@@ -36,8 +36,7 @@ class HomeScreenClickTest {
                     serviceOn = true,
                     totalSkip = 0,
                     onToggleService = { toggles++ },
-                    onViewHistory = {},
-                    onResetTotal = {}
+                    onViewHistory = {}
                 )
             }
         }
@@ -56,8 +55,7 @@ class HomeScreenClickTest {
                     serviceOn = false,
                     totalSkip = 0,
                     onToggleService = { toggles++ },
-                    onViewHistory = {},
-                    onResetTotal = {}
+                    onViewHistory = {}
                 )
             }
         }

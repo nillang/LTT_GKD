@@ -6,12 +6,12 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -34,6 +34,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,14 +48,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.ltt.gkd.diagnostics.DiagnosticsExporter
+import com.ltt.gkd.ui.components.FoxRow
+import com.ltt.gkd.ui.components.FoxTrailing
 import com.ltt.gkd.util.Logger
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 日志查看页（v5）。
@@ -74,6 +77,7 @@ fun LogViewerScreen() { // 日志查看主组件
     var showClearDialog by remember { mutableStateOf(false) } // 清空对话框状态
     var exporting by remember { mutableStateOf(false) } // 诊断包是否正在打包
     val scope = rememberCoroutineScope() // 页面级协程作用域
+    val verbose by com.ltt.gkd.App.get().settings.logEnabled.collectAsState(initial = false) // 详细日志（2026-12-04 自设置页迁入）
 
     // 进入页面时立即刷新一次
     LaunchedEffect(Unit) { // 首次进入
@@ -148,6 +152,14 @@ fun LogViewerScreen() { // 日志查看主组件
     ) { inner -> // 内容区
         Surface(modifier = Modifier.padding(inner).fillMaxSize()) { // Surface 容器
             Column(Modifier.fillMaxSize().padding(12.dp)) { // 纵向容器
+                FoxRow( // 详细日志：只在排查问题时开启
+                    title = "详细日志",
+                    subtitle = "额外记录调试级日志，排查问题时开启；平时关闭更省电",
+                    trailing = FoxTrailing.Toggle(verbose) { on ->
+                        Logger.refresh(on) // 立即影响当前进程
+                        scope.launch { com.ltt.gkd.App.get().settings.setLog(on) }
+                    }
+                )
                 // ---- 实时缓冲 ----
                 Text( // 实时缓冲标题
                     "实时缓冲（最近 ${entries.size} 条）", // 文案带数量

@@ -1,10 +1,10 @@
 ﻿package com.ltt.gkd.ui.main
 
+import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import android.widget.Toast
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,23 +13,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,12 +48,11 @@ import com.ltt.gkd.util.formatNumber
  * - 服务关：白底灰边圆
  * - 底部双统计：左"累计跳过"（广告跳过支柱）、右"累计拦截"（通知管理支柱，§10.3）
  *
- * @param serviceOn 无障碍服务是否运行中，决定按钮样式与底部按钮可用状态。
+ * @param serviceOn 无障碍服务是否运行中，决定按钮样式与统计数字颜色。
  * @param totalSkip 累计跳过次数，显示在底部左侧大数字位置。
  * @param totalBlocked 累计拦截通知数（§10.3 通知管理），显示在底部右侧大数字位置。
  * @param onToggleService 点击电源按钮回调，通常跳转系统无障碍设置页。
- * @param onViewHistory 点击"查看"回调，进入跳过记录页。
- * @param onResetTotal 点击"重置"回调，清零累计跳过次数。
+ * @param onViewHistory 点击"累计跳过"回调，进入跳过记录页（清空与归零在该页右上角）。
  */
 @OptIn(ExperimentalMaterial3Api::class) // 启用 Material3 实验 API
 @Composable // 标记为 Composable 函数
@@ -67,7 +61,6 @@ fun HomeScreen( // 首页主组件
     totalSkip: Int, // 累计跳过次数
     onToggleService: () -> Unit, // 点击电源按钮回调
     onViewHistory: () -> Unit, // 查看历史回调
-    onResetTotal: () -> Unit, // 重置累计回调
     totalBlocked: Int = 0, // 累计拦截通知数（§10.3，默认 0 兼容旧调用方）
     onBlockedClick: () -> Unit = {}, // 点击"累计拦截"回调（§5.46：跳通知管理页查看趋势/明细）
     servicePending: Boolean = false // 已开启但系统尚未完成绑定（vivo 返回后 5-8 秒窗口）
@@ -161,7 +154,7 @@ fun HomeScreen( // 首页主组件
             }
         }
 
-        // ---- 底部：累计跳过 + 查看/重置 ----
+        // ---- 底部：累计跳过 + 累计拦截（2026-12-04 移除与之重复的查看/重置按钮）----
         Column( // 底部纵向容器
             modifier = Modifier // 修饰符链
                 .align(Alignment.BottomCenter) // 对齐到底部中心
@@ -204,23 +197,6 @@ fun HomeScreen( // 首页主组件
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-            Spacer(Modifier.height(2.dp)) // 留一点间距
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { // 按钮横向容器
-                MiniPillButton( // 查看按钮
-                    text = "查看",
-                    icon = Icons.Filled.Visibility, // 图标
-                    enabled = true, // 历史记录与服务开关无关，始终可查看
-                    filled = true, // 填充样式
-                    onClick = onViewHistory // 点击进入历史
-                )
-                MiniPillButton( // 重置按钮
-                    text = "重置",
-                    icon = Icons.Filled.Refresh, // 图标
-                    enabled = true, // 计数可随时清零，不再因服务关闭而禁用
-                    filled = false, // 描边样式
-                    onClick = onResetTotal // 点击重置
-                )
             }
         }
     }
@@ -291,64 +267,3 @@ private fun ServiceCircle(serviceOn: Boolean, onClick: () -> Unit) { // 电源�
         }
     }
 }
-
-/**
- * 小型胶囊按钮：图标 + 文本，支持填充/描边两种样式与禁用态。
- *
- * 用于首页底部"查看"与"重置"两个操作入口。
- *
- * @param text 按钮文字。
- * @param icon 按钮图标。
- * @param enabled 是否可点击；为 false 时透明无描边且不响应点击。
- * @param filled true 用 primaryContainer 填充，false 仅描边。
- * @param onClick 点击回调（仅在 enabled=true 时触发）。
- */
-@Composable // 标记为 Composable
-private fun MiniPillButton( // 胶囊按钮
-    text: String, // 文本
-    icon: androidx.compose.ui.graphics.vector.ImageVector, // 图标
-    enabled: Boolean, // 是否启用
-    filled: Boolean, // 是否填充
-    onClick: () -> Unit // 点击回调
-) {
-    val scheme = MaterialTheme.colorScheme // 取当前颜色方案
-    Row( // 横向布局
-        modifier = Modifier // 修饰符链
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier) // 启用时可点击
-            .background( // 背景色
-                color = when { // 按状态选色
-                    !enabled -> Color.Transparent // 禁用透明
-                    filled -> scheme.primaryContainer // 填充用主容器色
-                    else -> Color.Transparent // 否则透明
-                },
-                shape = RoundedCornerShape(16.dp) // 圆角胶囊
-            )
-            .then( // 描边
-                if (!filled) Modifier.border( // 仅描边样式才加边框
-                    1.5.dp, // 边框粗细
-                    if (enabled) scheme.outline else scheme.outlineVariant, // 启用色与禁用色
-                    RoundedCornerShape(16.dp)
-                ) else Modifier // 填充样式不附加
-            )
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon( // 图标
-            icon, contentDescription = null, // 无障碍描述留空
-            modifier = Modifier.size(13.dp), // 图标尺寸
-            tint = if (enabled) { // 启用色
-                if (filled) scheme.onPrimaryContainer else scheme.outline // 填充色与描边色
-            } else scheme.outlineVariant // 禁用色
-        )
-        Text( // 文本
-            text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium, // 中粗体
-            color = if (enabled) { // 启用色
-                if (filled) scheme.onPrimaryContainer else scheme.outline // 填充色与描边色
-            } else scheme.outlineVariant // 禁用色
-        )
-    }
-}
-

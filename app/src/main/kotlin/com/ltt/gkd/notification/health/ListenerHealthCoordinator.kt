@@ -11,7 +11,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.ltt.gkd.App
 import com.ltt.gkd.R
 import com.ltt.gkd.notification.service.FoxNotificationListener
-import com.ltt.gkd.ui.health.ListenerHealthActivity
+import com.ltt.gkd.ui.status.ServiceStatusActivity
 import com.ltt.gkd.util.Logger
 import kotlinx.coroutines.CoroutineScope // 导入协程作用域（诊断包导出专用 IO 作用域）
 import kotlinx.coroutines.launch // 导入 launch 扩展（在导出作用域内启动协程）
@@ -326,7 +326,7 @@ object ListenerHealthCoordinator {
         val contentIntent = PendingIntent.getActivity(
             context,
             1004,
-            Intent(context, ListenerHealthActivity::class.java)
+            Intent(context, ServiceStatusActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )

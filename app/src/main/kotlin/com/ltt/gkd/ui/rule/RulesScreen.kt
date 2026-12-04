@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -120,6 +121,7 @@ fun RulesScreen( // 规则管理主组件
     var addUrl by remember { mutableStateOf("") } // 添加订阅源：链接输入
     var pasteOpen by remember { mutableStateOf(false) } // 粘贴导入对话框展开状态
     var pasteText by remember { mutableStateOf("") } // 粘贴导入的 JSON 文本
+    var shareOpen by remember { mutableStateOf(false) } // 分享设置对话框（2026-12-04 自设置页迁入）
 
     LaunchedEffect(Unit) { vm.reload() } // 首次进入重新加载规则
 
@@ -151,6 +153,12 @@ fun RulesScreen( // 规则管理主组件
                                 text = { Text("导出规则") },
                                 onClick = { menuOpen = false; onExport() }, // 关闭并触发导出
                                 leadingIcon = { Icon(Icons.Filled.CloudUpload, null) } // 上传图标
+                            )
+                            // 分享设置：上传到 Gist 所需的 GitHub Token / Gist ID
+                            DropdownMenuItem(
+                                text = { Text("分享设置") },
+                                onClick = { menuOpen = false; shareOpen = true },
+                                leadingIcon = { Icon(Icons.Filled.Share, null) }
                             )
                         }
                     }
@@ -196,7 +204,8 @@ fun RulesScreen( // 规则管理主组件
                     uploadedUsageById = subscribedUsageById, // 已上传本地规则的社区使用量联动
                     overrides = overrides // 标注被订阅覆盖的本地规则
                 )
-                1 -> Column(Modifier.fillMaxSize()) { // 订阅 Tab：源管理 + 订阅规则列表
+                1 -> Column(Modifier.fillMaxSize()) { // 订阅 Tab：自动更新 + 源管理 + 订阅规则列表
+                    SubscriptionAutoUpdateCard(settings) // 自动更新（2026-12-04 自设置页迁入）
                     SubscriptionSourceManager( // 订阅源管理区
                         sources = sources, // 源列表
                         syncingAll = syncingAll, // 全部同步中
@@ -297,6 +306,8 @@ fun RulesScreen( // 规则管理主组件
     }
 
     // 粘贴导入弹窗：直接粘贴 RuleSet JSON 代码导入（与文件导入同一格式）
+    if (shareOpen) ShareSettingsDialog(settings) { shareOpen = false } // 分享设置
+
     if (pasteOpen) { // 展开时显示
         AlertDialog( // 对话框
             onDismissRequest = { pasteOpen = false },

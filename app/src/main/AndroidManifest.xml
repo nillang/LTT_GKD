@@ -174,18 +174,11 @@
             android:name=".notification.health.ListenerRebindReceiver"
             android:exported="false" />
 
-        <!-- P0 服务健康页：最近连接/断连次数/原因/重绑、OEM 自检与一键重绑 -->
+        <!-- 服务状态页（2026-12-04 合并原服务健康与保活体检）：首装自动进入一次，之后从设置页进入 -->
         <activity
-            android:name=".ui.health.ListenerHealthActivity"
+            android:name=".ui.status.ServiceStatusActivity"
             android:exported="false"
-            android:label="@string/listener_health_title"
-            android:parentActivityName=".ui.main.MainActivity" />
-
-        <!-- 保活体检引导：首装自动进入一次，之后从设置页进入 -->
-        <activity
-            android:name=".ui.guide.KeepAliveGuideActivity"
-            android:exported="false"
-            android:label="保活体检"
+            android:label="服务状态"
             android:parentActivityName=".ui.main.MainActivity" />
 
         <!-- 快捷设置磁贴（§10.6 P2-1）：下拉通知栏即检查+自愈，GKD 无感保活同款 -->

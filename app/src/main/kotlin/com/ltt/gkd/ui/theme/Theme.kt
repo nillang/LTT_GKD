@@ -69,7 +69,8 @@ private val LightColorScheme = lightColorScheme( // 亮色配色
     surfaceVariant = SurfaceVariantLight,       // Surface 变体：分隔线/次要背景
     onSurfaceVariant = OnSurfaceVariantLight,   // Surface 变体上的文字色
     outline = OutlineLight,                     // 描边色：未选中边框
-    outlineVariant = SurfaceVariantLight        // 描边变体：弱化边框
+    outlineVariant = SurfaceVariantLight,       // 描边变体：弱化边框
+    surfaceContainerLow = Color(0xFFEEF5F4)     // 功能卡片底色：带青绿色调（2026-12-04 UI 重构；未定义时回落为 Material 默认淡紫）
 )
 
 /** 暗色配色方案：主色调亮以适配深色背景，容器使用深青色。 */
@@ -97,5 +98,6 @@ private val DarkColorScheme = darkColorScheme( // 深色配色
     surfaceVariant = Color(0xFF3F4946),         // Surface 变体：分隔线/次要背景
     onSurfaceVariant = Color(0xFFBEC9C4),       // Surface 变体上的文字色
     outline = Color(0xFF89938F),
-    outlineVariant = Color(0xFF3F4946)          // 描边变体
+    outlineVariant = Color(0xFF3F4946),          // 描边变体
+    surfaceContainerLow = Color(0xFF1A2322)     // 功能卡片底色（深色）
 )

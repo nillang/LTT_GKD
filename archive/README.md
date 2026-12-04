@@ -11,3 +11,4 @@
 
 - **删除原因**：7 天诊断包显示 OCR 因无截图能力从未真正识别；S4 接管 354 次仅跳过 15 次，且换场景恢复已把断开窗口缩到约 1 秒；旧引擎试用期确认被新引擎取代。
 - **回滚**：`git checkout 576b48a -- <路径>`，或解压本包覆盖对应文件；需同时恢复 `app/build.gradle.kts`（MLKit 依赖）与 `proguard-rules.pro`。
+| `legacy-ui-2026-12-04.zip` | 旧设置页（6 分区）、保活体检页（KeepAliveGuideActivity）、服务健康页（ListenerHealthActivity）、设置页组件与保活提示、首页「查看/重置」按钮；被统一组件 FoxDesign、4 卡片设置页与合并后的服务状态页取代 | 2026-12-04 |
