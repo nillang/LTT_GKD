@@ -27,6 +27,13 @@ class TextMatchGuardTest {
         assertFalse(strict("新电脑为什么要跳过联网"))
     }
 
+    /** 2026-12-04 审查：双语、"剩余N秒"、"视频"、"Ads in"等真实按钮被严格判定误拒，导致漏跳。 */
+    @Test
+    fun `双语与倒计时说明类按钮文案命中`() {
+        listOf("跳过 Skip", "Skip 跳过", "Skip Ads in 5s", "剩余5秒 跳过", "跳过视频", "倒计时3 跳过", "跳過 3", "剩餘3秒 跳過")
+            .forEach { assertTrue("应命中：$it", TextMatchGuard.matches(it, MatchTarget(text = listOf("跳过", "跳過", "Skip")))) }
+    }
+
     @Test
     fun `含跳过的普通短语不命中`() {
         listOf("跳过联网", "如何跳过开机", "不跳过", "跳过片头片尾", "Skip intro").forEach {

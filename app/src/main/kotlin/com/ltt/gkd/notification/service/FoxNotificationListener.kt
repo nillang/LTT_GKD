@@ -50,8 +50,32 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
     private val ruleStore = App.get().notificationRules  // 规则存储（App 单例，UI/服务共用同一 StateFlow）
     private val historyStore = App.get().notificationStore  // 通知历史存储（App 单例持有，避免重复实例）
 
-    /** 通知管理总开关内存快照：回调线程读内存零 I/O（对齐 ocrEnabled 模式，§5.38）。 */
+    /**
+     * 规则是否已就绪（审查 P0-#13）。
+     *
+     * rulesFlow 以 emptyList 为初始值，DataStore 首次发射前到达的通知会走"无规则放行"
+     * 且不落库——开机瞬间的漏拦。改为：未就绪时把通知暂存，首次规则发射后按序回放。
+     * 须声明在各 Flow 之前（2026-12-04）：收集运行在 Default 调度器，可能早于构造完成，后声明的初始值会覆盖收集结果。
+     */
+    @Volatile private var rulesReady = false  // 规则是否已完成首次加载
+    /** 待回放通知（仅在 [rulesReady] 为 false 时写入）。 */
+    private val pendingLock = Any()  // 保护 pending
+    private val pendingNotifications = ArrayDeque<PendingNotification>()  // 暂存队列（有界）
+
+
+    /**
+     * 总开关最新值（审查 2026-12-04）：stateIn 初值为 false，DataStore 首次发射前补扫会被误判为"已关闭"而永不重试；
+     * 在 onEach 内先更新此字段，开关首次为 true 时补扫一次。须声明在 enabledFlow 之前。
+     */
+    @Volatile private var latestEnabled = false
+
+    /** 通知管理总开关内存快照：回调线程读内存零 I/O（§5.38）。 */
     private val enabledFlow: StateFlow<Boolean> = App.get().settings.notificationEnabled  // 总开关 Flow
+        .onEach { enabled ->
+            val becameOn = enabled && !latestEnabled
+            latestEnabled = enabled
+            if (becameOn && rulesReady && instance === this) sweepActive()  // 开关晚于规则就绪：补扫一次
+        }
         .stateIn(scope, SharingStarted.Eagerly, false)  // 常驻收集为 StateFlow，默认 false
 
     /**
@@ -98,17 +122,6 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
 
     /** 未命中采样日志时间表（§5.44）："包名" → 上次采样毫秒，30s 按包名采样对齐 §5.40 C2。 */
     private val lastUnmatchedLogAt = ConcurrentHashMap<String, Long>()  // 未命中采样时间表
-
-    /**
-     * 规则是否已就绪（审查 P0-#13）。
-     *
-     * rulesFlow 以 emptyList 为初始值，DataStore 首次发射前到达的通知会走"无规则放行"
-     * 且不落库——开机瞬间的漏拦。改为：未就绪时把通知暂存，首次规则发射后按序回放。
-     */
-    @Volatile private var rulesReady = false  // 规则是否已完成首次加载
-    /** 待回放通知（仅在 [rulesReady] 为 false 时写入）。 */
-    private val pendingLock = Any()  // 保护 pending
-    private val pendingNotifications = ArrayDeque<PendingNotification>()  // 暂存队列（有界）
 
     /** 暂存通知：只保留执行动作所需的最小字段（StatusBarNotification 不宜长期持有）。 */
     private data class PendingNotification(val incoming: IncomingNotification, val key: String)
@@ -171,7 +184,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
             if (sbn == null) return  // 空通知直接返回
             if (sbn.packageName == packageName) return  // 自我短路：小狐自身通知（跳过提示/看门狗引导）不处理，防自我干扰
             ListenerHealthCoordinator.recordDelivery(this)  // 心跳：最近送达时间（60s 节流落盘）
-            if (!enabledFlow.value) return  // 总开关关闭，不处理（也不落库）
+            if (!latestEnabled) return  // 总开关关闭，不处理（也不落库）
             val incoming = toIncoming(sbn)  // 解析为引擎快照（解耦 StatusBarNotification）
             if (!rulesReady) {  // 审查 P0-#13：规则尚未完成首次加载
                 val added = synchronized(pendingLock) {  // 有界暂存
@@ -209,7 +222,7 @@ class FoxNotificationListener : NotificationListenerService() {  // 通知监听
      * 重连（且规则就绪）后对现存通知补做一次判定，只取消命中静默/清除的，放行的不落库避免重复。
      */
     private fun sweepActive() {
-        if (!enabledFlow.value) return  // 总开关关闭
+        if (!latestEnabled) return  // 总开关关闭（读 onEach 先更新的字段，不读可能滞后的 enabledFlow.value）
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastSweepAt < SWEEP_MIN_GAP_MS) return  // 真机：连接回调与规则就绪同时触发，同一毫秒补扫两次
         lastSweepAt = now

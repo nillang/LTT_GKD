@@ -128,10 +128,15 @@ class NotificationFilterEngine {  // 通知过滤引擎类
         private val MARKETING_CATEGORIES = setOf("promo", "recommendation")
 
         /** 通知是否来自营销来源（渠道 ID / 渠道名 / 标准分类任一）。 */
-        private fun isMarketingSource(incoming: IncomingNotification): Boolean =
-            incoming.channelId in MARKETING_CHANNELS ||
+        private fun isMarketingSource(incoming: IncomingNotification): Boolean {
+            val name = normalizedChannelName(incoming.channelName)
+            return incoming.channelId in MARKETING_CHANNELS ||
                 incoming.category in MARKETING_CATEGORIES ||
-                MARKETING_CHANNEL_NAME_WORDS.any { incoming.channelName.contains(it) }
+                MARKETING_CHANNEL_NAME_WORDS.any { name.contains(it) }
+        }
+
+        /** 渠道名匹配前去掉"运营商"（审查："运营商通知"含"运营"，话费/欠费提醒会被当营销静默）。 */
+        private fun normalizedChannelName(name: String): String = name.replace("运营商", "")
 
         /**
          * 敏感应用硬豁免包名（§10.5 N2-a 任务③）：这些应用的**全部通知**永不参与过滤。
@@ -172,7 +177,7 @@ class NotificationFilterEngine {  // 通知过滤引擎类
             if (rule.packageName.isNotEmpty() && rule.packageName != incoming.packageName) return false  // 规则限定包名且不一致
             if (rule.channelId.isNotEmpty() && rule.channelId != incoming.channelId) return false  // 规则限定渠道且不一致
             if (rule.channelNameKeywords.isNotEmpty() &&
-                rule.channelNameKeywords.none { it.isNotBlank() && incoming.channelName.contains(it.trim()) }
+                rule.channelNameKeywords.none { it.isNotBlank() && normalizedChannelName(incoming.channelName).contains(it.trim()) }
             ) return false  // 规则限定渠道名关键词且都不含
             if (rule.categories.isNotEmpty() && incoming.category !in rule.categories) return false  // 规则限定标准分类且不符
             if (rule.keywords.isEmpty()) return true  // 无关键词 = 应用/渠道级全量匹配

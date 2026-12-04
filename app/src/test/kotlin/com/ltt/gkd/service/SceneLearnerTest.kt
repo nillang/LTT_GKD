@@ -11,18 +11,27 @@ import org.junit.Test
  */
 class SceneLearnerTest {
 
-    private val day = 24 * 60 * 60 * 1000L
+    private val visit = SceneLearner.VISIT_GAP_MS
 
-    private fun SceneLearner.hit(pkg: String, times: Int, at: Long = 0L) = repeat(times) { record(pkg, at + it) }
+    /** 模拟 [times] 次不同的停留（相隔一个停留间隔）各被移除一次。 */
+    private fun SceneLearner.hit(pkg: String, times: Int, at: Long = 0L) = repeat(times) { record(pkg, at + it * visit) }
 
     @Test
     fun `同一应用被移除三次才学会`() {
         val l = SceneLearner()
         assertFalse(l.record("com.miui.securitycenter", 0L))
-        assertFalse(l.record("com.miui.securitycenter", 1_000L)) // 真机：抖音因排查工具偶发 2 次，不应学会
-        assertEquals(emptySet<String>(), l.learned(1_500L))
-        assertTrue(l.record("com.miui.securitycenter", 2_000L))
-        assertEquals(setOf("com.miui.securitycenter"), l.learned(3_000L))
+        assertFalse(l.record("com.miui.securitycenter", visit)) // 真机：抖音因排查工具偶发 2 次，不应学会
+        assertEquals(emptySet<String>(), l.learned(visit + 1))
+        assertTrue(l.record("com.miui.securitycenter", 2 * visit))
+        assertEquals(setOf("com.miui.securitycenter"), l.learned(2 * visit + 1))
+    }
+
+    /** 审查：一次停留里写回→再被移除会连续断开多次，不能一次停留就学会。 */
+    @Test
+    fun `同一次停留内多次移除只算一次`() {
+        val l = SceneLearner()
+        repeat(5) { l.record("com.ss.android.ugc.aweme", it * 10_000L) } // 1 分钟内被移除 5 次
+        assertEquals(emptySet<String>(), l.learned(60_000L))
     }
 
     @Test
@@ -37,22 +46,22 @@ class SceneLearnerTest {
     fun `超过保留期遗忘`() {
         val l = SceneLearner()
         l.hit("a", 3)
-        assertEquals(emptySet<String>(), l.learned(SceneLearner.TTL_MS + 10))
+        assertEquals(emptySet<String>(), l.learned(2 * visit + SceneLearner.TTL_MS + 10))
     }
 
     @Test
     fun `过期后重新计数`() {
         val l = SceneLearner()
         l.hit("a", 2)
-        assertFalse(l.record("a", SceneLearner.TTL_MS + 10)) // 旧计数已过期，从 1 重新算
-        assertEquals(emptySet<String>(), l.learned(SceneLearner.TTL_MS + 10))
+        assertFalse(l.record("a", visit + SceneLearner.TTL_MS + 10)) // 旧计数已过期，从 1 重新算
+        assertEquals(emptySet<String>(), l.learned(visit + SceneLearner.TTL_MS + 10))
     }
 
     @Test
     fun `条目数有上限，淘汰最久未出现的`() {
         val l = SceneLearner()
         repeat(SceneLearner.MAX_ENTRIES + 5) { i -> l.hit("p$i", 3, i * 10L) }
-        val learned = l.learned(day)
+        val learned = l.learned(3 * visit)
         assertEquals(SceneLearner.MAX_ENTRIES, learned.size)
         assertTrue("p0" !in learned)
     }
@@ -62,7 +71,7 @@ class SceneLearnerTest {
         val l = SceneLearner()
         l.hit("com.huawei.systemmanager", 3)
         val back = SceneLearner.parse(l.serialize())
-        assertEquals(setOf("com.huawei.systemmanager"), back.learned(10L))
+        assertEquals(setOf("com.huawei.systemmanager"), back.learned(3 * visit))
     }
 
     @Test

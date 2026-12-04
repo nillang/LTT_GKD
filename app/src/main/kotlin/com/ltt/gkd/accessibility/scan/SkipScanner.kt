@@ -102,11 +102,18 @@ class SkipScanner(
                 slowRuns++
                 checkAdSignal(root)
                 val target = MatchTarget(text = textRules.flatMap { it.match.text })
+                // 正则规则（订阅可能有）无法走系统文本查找，只在慢路径逐节点匹配（审查 2026-12-04）
+                val regexRules = rules.filter { (it.match.type == MatchType.TEXT || it.match.type == MatchType.DESC) && it.match.regex }
+                val patterns = regexRules.associateWith { TextMatchGuard.compilePatterns(it.match) }
+                val regexHit = { v: NodeView ->
+                    regexRules.filter { r -> listOfNotNull(v.text, v.desc).any { TextMatchGuard.matches(it, r.match, patterns.getValue(r)) } }
+                        .maxByOrNull { it.priority }
+                }
                 val c = slowPath(root) { v ->
                     usable(v, screenW, screenH) && SplashCandidates.inCorner(v, screenW, screenH) &&
-                        (SplashCandidates.isIdHint(v) || (v.desc != null && TextMatchGuard.matches(v.desc, target)))
+                        (SplashCandidates.isIdHint(v) || (v.desc != null && TextMatchGuard.matches(v.desc, target)) || regexHit(v) != null)
                 }.also(held::addAll)
-                c.firstOrNull()?.let { return click(pkg, it, fallbackRule, Category.C_DESC_OR_ID) }
+                c.firstOrNull()?.let { return click(pkg, it, regexHit(it.view) ?: fallbackRule, Category.C_DESC_OR_ID) }
             }
 
             // ---------- B：数字倒计时（需确认递减 + 广告特征） ----------

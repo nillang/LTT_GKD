@@ -33,6 +33,15 @@ class NotificationGenericSignalTest {
         assertFalse(NotificationFilterEngine.matches(byCategory, n()))
     }
 
+    /** 2026-12-04 审查："运营"包含匹配会把"运营商通知"当营销，话费/欠费提醒被静默。 */
+    @Test
+    fun `运营商渠道不算营销`() {
+        assertFalse(NotificationFilterEngine.matches(byName, n(channelName = "运营商通知")))
+        assertFalse(NotificationFilterEngine.matches(byName, n(channelName = "运营商消息")))
+        assertTrue(NotificationFilterEngine.isProtectedByGuardrail(n(channelName = "运营商通知", title = "话费余额不足")))
+        assertTrue(NotificationFilterEngine.matches(byName, n(channelName = "运营消息")))
+    }
+
     @Test
     fun `营销信号来源上的弱护栏词不护`() {
         assertFalse(NotificationFilterEngine.isProtectedByGuardrail(n(channelName = "营销通知", title = "话费补贴待领取")))

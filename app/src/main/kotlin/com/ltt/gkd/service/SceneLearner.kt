@@ -14,14 +14,21 @@ class SceneLearner {
 
     private val entries = LinkedHashMap<String, Entry>() // 按最近出现排序（访问即移到末尾）
 
-    /** 记录一次移除；返回 true 表示该应用本次刚好达到阈值（新学会）。 */
+    /**
+     * 记录一次移除；返回 true 表示该应用本次刚好达到阈值（新学会）。
+     *
+     * 同一次停留只算一次（审查）：写回 → 再被移除会在一次停留里连续断开多次，
+     * 距上次记录不足 [VISIT_GAP_MS] 视为同一次停留，只顺延时间不计数。
+     */
     fun record(pkg: String, now: Long): Boolean {
-        val e = entries.remove(pkg)?.takeIf { now - it.lastAt <= TTL_MS } ?: Entry(0, now)
-        e.count++
+        val prev = entries.remove(pkg)?.takeIf { now - it.lastAt <= TTL_MS }
+        val e = prev ?: Entry(0, now)
+        val sameVisit = prev != null && now - prev.lastAt < VISIT_GAP_MS
+        if (!sameVisit) e.count++
         e.lastAt = now
         entries[pkg] = e
         while (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first()) // 淘汰最久未出现
-        return e.count == THRESHOLD
+        return !sameVisit && e.count == THRESHOLD
     }
 
     /** 当前已学会且未过期的应用。 */
@@ -35,6 +42,7 @@ class SceneLearner {
         const val THRESHOLD = 3 // 2026-12-04 真机：抖音因排查工具偶发断开 2 次，门槛 2 会误学
         const val TTL_MS = 30L * 24 * 60 * 60 * 1000 // 30 天未再出现即遗忘（系统更新后规则可能变化）
         const val MAX_ENTRIES = 50
+        const val VISIT_GAP_MS = 10L * 60 * 1000 // 同一次停留的判定间隔
 
         fun parse(text: String?): SceneLearner {
             val l = SceneLearner()

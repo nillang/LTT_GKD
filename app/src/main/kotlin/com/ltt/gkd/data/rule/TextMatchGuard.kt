@@ -23,7 +23,11 @@ object TextMatchGuard {
     private val NOISE = Regex("[\\p{N}\\p{Z}\\s\\p{P}\\p{S}]")
 
     /** 按钮文案里允许出现的填充词（长的在前，避免"即可"被"可"拆开）。 */
-    private val FILLERS = listOf("广告", "廣告", "点击", "點擊", "即可", "click", "tap", "ads", "ad", "秒", "后", "後", "可", "s")
+    // 2026-12-04 审查：补"剩余/倒计时/视频/in"（"剩余5秒 跳过""跳过视频""Skip Ads in 5s"被误拒导致漏跳）
+    private val FILLERS = listOf(
+        "倒计时", "倒計時", "剩余", "剩餘", "视频", "視頻", "广告", "廣告", "点击", "點擊", "即可",
+        "click", "tap", "ads", "ad", "in", "秒", "后", "後", "可", "s"
+    )
 
     /**
      * 严格按钮文案判定：去掉关键词后，剩余部分去掉数字/空白/标点/填充词必须为空。
@@ -31,10 +35,13 @@ object TextMatchGuard {
      * "跳过 5""5秒后可跳过""Skip Ad" 命中；"新电脑为什么要跳过联网"剩下"新电脑为什么要联网"，不命中
      * （真机误点样本：抖音搜索历史被反复点击）。
      */
-    internal fun isButtonLabel(s: String, keyword: String, ignoreCase: Boolean): Boolean {
+    internal fun isButtonLabel(s: String, keyword: String, ignoreCase: Boolean, others: List<String> = emptyList()): Boolean {
         val idx = s.indexOf(keyword, ignoreCase = ignoreCase)
         if (idx < 0) return false
-        var rest = (s.substring(0, idx) + s.substring(idx + keyword.length)).replace(NOISE, "")
+        var rest = s.substring(0, idx) + s.substring(idx + keyword.length)
+        // 同一规则的其他关键词也可出现（双语按钮"跳过 Skip"），长的先剥离
+        others.filter { it.length > 1 }.sortedByDescending { it.length }.forEach { rest = rest.replace(it, "", ignoreCase = true) }
+        rest = rest.replace(NOISE, "")
         var changed = true
         while (rest.isNotEmpty() && changed) { // 反复剥离填充词，直到不再变化
             val before = rest
@@ -75,7 +82,7 @@ object TextMatchGuard {
             when {
                 k.isEmpty() -> false // 空关键词忽略
                 k.length == 1 -> s.equals(k, ignoreCase = ignoreCase) // 单字符：整段精确相等（防乘号误命中）
-                else -> isButtonLabel(s, k, ignoreCase) // 多字符：严格按钮文案（2026-12-03 取代包含匹配）
+                else -> isButtonLabel(s, k, ignoreCase, target.text.map { it.trim() }) // 多字符：严格按钮文案（2026-12-03 取代包含匹配）
             }
         }
     }

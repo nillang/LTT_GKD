@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object PackageTraits {
     @Volatile private var homes: Set<String>? = null
+    @Volatile private var emptyLogged = false
     private val launcherCache = ConcurrentHashMap<String, Boolean>()
 
     fun isHome(context: Context, pkg: String): Boolean {
@@ -21,7 +22,9 @@ object PackageTraits {
         }.getOrDefault(emptySet()).also {
             // 查询失败或为空时不缓存，下次重查：空集合会让桌面被永久当成浮层（2026-12-04 真机疑似）
             if (it.isNotEmpty()) homes = it
-            Logger.i("event=home_packages count=${it.size} list=$it")
+            // 查询为空时每个事件都会重查，日志只记一次（审查：否则刷屏）
+            if (it.isNotEmpty() || !emptyLogged) Logger.i("event=home_packages count=${it.size} list=$it")
+            if (it.isEmpty()) emptyLogged = true
         }
         return pkg in set
     }

@@ -171,6 +171,22 @@ class SkipScannerTest {
         assertEquals(3, e.dfsRuns)
     }
 
+    /** 审查：新引擎快速查询只认字面量规则，订阅里的正则规则原先在开屏窗口内永远不执行。 */
+    @Test
+    fun `正则规则在慢路径命中`() = runTest {
+        val e = Env()
+        val n = node("关闭广告 3", topRight, false)
+        val regexRule = Rule(id = "re", name = "re", packageName = pkg, priority = 50,
+            match = MatchTarget(type = MatchType.TEXT, text = listOf("关闭广告\\s*\\d"), regex = true))
+        val scanner = SkipScanner(e.service, e.executor, e.gesture) { _, keep ->
+            val v = FastQuery.toView(n)
+            if (keep(v)) listOf(QueriedNode(n, v)) else emptyList()
+        }
+        val out = scanner.scan(root(emptyMap()), pkg, listOf(regexRule, universal), 1500, W, H)
+        assertTrue(out is ScanOutcome.Skipped)
+        assertEquals("re", (out as ScanOutcome.Skipped).rule.id) // 归属命中的正则规则
+    }
+
     @Test
     fun `1500ms前不走慢路径`() = runTest {
         val e = Env()
