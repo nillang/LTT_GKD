@@ -138,6 +138,12 @@ object A11yFixer { // 自恢复工具对象
     /** 是否正在执行移除→加回（供 onUnbind 判断本次断开是否由自己造成）。 */
     fun isRebindInProgress(): Boolean = rebindInProgress
 
+    /** 最近一次修复是否因"学会场景"被门控跳过（2026-12-07，供 [A11yRecovery] 安排快速重试）。 */
+    @Volatile private var learnedSceneSkipped = false
+
+    /** 读取并清除 [learnedSceneSkipped]。 */
+    fun consumeLearnedSceneSkip(): Boolean = learnedSceneSkipped.also { learnedSceneSkipped = false }
+
     /**
      * 自适应退避闸门：允许修复时占位并返回当前档位，处于退避窗口内返回 -1。
      *
@@ -311,6 +317,7 @@ object A11yFixer { // 自恢复工具对象
 
     /** [fixA11yService] 的实际实现；调用方必须已持有 [fixMutex]。 */
     private suspend fun fixA11yServiceLocked(context: Context): Boolean { // 恢复入口（挂起）
+        learnedSceneSkipped = false // 只反映本次尝试
         if (!hasSecureSettingsPermission(context)) { // 未授权直写权限
             // §10.6 P2-3：Shizuku 备用通道——一次性 pm grant 后转直写（grant 成功即永久有效）
             val granted = grantSelf(context) // 尝试授权
@@ -343,14 +350,18 @@ object A11yFixer { // 自恢复工具对象
                 // 直接放弃本次写入（等下一次轮询，届时若已离开就正常恢复）。
                 // 安全阀：连续跳过 MAX_PROTECTED_SKIPS 次后强制写入，防止前台判定长期错误。
                 val scene = ForegroundResolver.lastForeground(context) // 当前前台（可能为 null）
+                val learnedOnly = ProtectedScenes.isLearnedOnly(scene) // 仅靠自动学习命中（可能误判）
                 if (ProtectedScenes.isProtected(scene)) { // 命中敏感清单
                     val skips = prefs.getInt(KEY_PROTECTED_SKIPS, 0) // 已连续跳过次数
                     if (skips < MAX_PROTECTED_SKIPS) { // 未到安全阀
                         prefs.edit().putInt(KEY_PROTECTED_SKIPS, skips + 1).apply() // 计数 +1
                         Logger.i(
                             "event=fixa11y_gate skip reason=protected_scene " +
-                                "pkg=$scene count=${skips + 1}/$MAX_PROTECTED_SKIPS"
+                                "pkg=$scene count=${skips + 1}/$MAX_PROTECTED_SKIPS" +
+                                if (learnedOnly) " learned=true" else ""
                         )
+                        // 学会场景不等 30 秒的轮询，由恢复协调者短延时重试（2026-12-07）
+                        if (learnedOnly) learnedSceneSkipped = true
                         return false // 跳过本次写入（离开敏感场景后的轮询会正常修复）
                     }
                     Logger.i("event=fixa11y_gate bypass reason=safety_valve pkg=$scene") // 安全阀放行
@@ -364,6 +375,8 @@ object A11yFixer { // 自恢复工具对象
                         if (rapid > 0) "（连续快速关闭，档位 $rapid）" else ""
                 )
                 SecureSettingsList.removeThenAdd(context, key, target, REBIND_DELAY_MS) // 追加本服务
+                // 学会场景内的写回：记录结果，多数撑过去即降级（2026-12-07）
+                if (learnedOnly && scene != null) LearnedScenes.onWriteBack(context, scene)
             }
             Settings.Secure.putInt( // 无论哪条路径，确保总开关打开
                 context.contentResolver, // 解析器

@@ -5,6 +5,7 @@ import android.os.SystemClock
 import com.ltt.gkd.util.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -49,7 +50,16 @@ object A11yRecovery {
      * 掉绑/轮询的最小间隔：只防"同一轮多处调用重复触发"；真正的防刷由 A11yFixer 的自适应退避负责
      * （2026-11-19：2 分钟 → 8 秒，敏感场景结束后最坏 6 分钟才恢复的问题）。
      */
-    private const val MIN_INTERVAL_MS = 8_000L
+    internal const val MIN_INTERVAL_MS = 8_000L
+
+    /**
+     * 学会场景内被门控跳过后的重试间隔（2026-12-07）。原先要等看门狗下一轮（真机约 30 秒）再加两次跳过，
+     * 微信里平均 30~45 秒才写回；改为短延时重试，最坏约 17 秒到安全阀。须大于 [MIN_INTERVAL_MS]。
+     */
+    internal const val LEARNED_RETRY_MS = 8_500L
+
+    /** 待执行的学会场景重试（只保留一个）。 */
+    @Volatile private var retryJob: Job? = null
 
     /** 写设置后等待真实重绑的上限（对齐 GKD awaitA11yBinding；真机写入后 13~47ms 即重绑）。 */
     private const val CONFIRM_TIMEOUT_MS = 2_000L
@@ -95,7 +105,19 @@ object A11yRecovery {
             "event=a11y_recover trigger=$trigger $detail executed=$executed connected=$ok " +
                 "cost=${SystemClock.elapsedRealtime() - startedAt}"
         )
+        if (!executed && A11yFixer.consumeLearnedSceneSkip()) scheduleRetry(context)
         return ok
+    }
+
+    /** 学会场景内被跳过：短延时后再试一次（已连上或换了场景则自然短路）。 */
+    private fun scheduleRetry(context: Context) {
+        val app = context.applicationContext
+        retryJob?.cancel()
+        retryJob = scope.launch {
+            delay(LEARNED_RETRY_MS)
+            runCatching { recover(app, Trigger.POLL, "retry=learned_scene") }
+                .onFailure { Logger.w("学会场景重试异常", it) }
+        }
     }
 
     /** 原子占用一次修复机会。 */

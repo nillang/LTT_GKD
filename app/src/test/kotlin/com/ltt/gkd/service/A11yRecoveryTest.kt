@@ -46,4 +46,12 @@ class A11yRecoveryTest {
         assertFalse(Trigger.POLL.resetBackoff)
         assertFalse(Trigger.USER.resetBackoff)
     }
+
+    /** 2026-12-07：学会场景跳过后的快速重试不能落在节流窗口内，否则白等一轮轮询。 */
+    @Test
+    fun `学会场景重试间隔大于节流窗口`() {
+        assertTrue(A11yRecovery.LEARNED_RETRY_MS > A11yRecovery.MIN_INTERVAL_MS)
+        // 跳过 2 次后安全阀写回：最坏约 2 个重试间隔，应明显短于原先约 45 秒
+        assertTrue(2 * A11yRecovery.LEARNED_RETRY_MS <= 20_000L)
+    }
 }

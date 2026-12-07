@@ -44,6 +44,20 @@ class ProtectedScenesTest {
         }
     }
 
+    /** 2026-12-07：只有"仅靠学习命中"的才算学会场景（静态清单内的不参与降级与快速重试）。 */
+    @Test
+    fun `区分学会场景与静态清单`() {
+        try {
+            ProtectedScenes.learned = setOf("com.tencent.mm", "com.android.settings")
+            assertTrue(ProtectedScenes.isLearnedOnly("com.tencent.mm"))
+            assertFalse(ProtectedScenes.isLearnedOnly("com.android.settings"))
+            assertFalse(ProtectedScenes.isLearnedOnly("com.tencent.mobileqq"))
+            assertFalse(ProtectedScenes.isLearnedOnly(null))
+        } finally {
+            ProtectedScenes.learned = emptySet()
+        }
+    }
+
     @Test
     fun `密码管理器属于敏感场景`() {
         assertTrue(ProtectedScenes.isProtected("com.x8bit.bitwarden"))

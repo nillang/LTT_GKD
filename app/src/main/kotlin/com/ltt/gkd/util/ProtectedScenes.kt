@@ -67,6 +67,15 @@ object ProtectedScenes {
         return PROTECTED_PREFIXES.any { packageName.startsWith(it) }
     }
 
+    /**
+     * 是否"仅因自动学习"而受保护（2026-12-07）：这类场景可能误判，跳过写入后快速重试、按写回结果降级；
+     * 静态清单内的场景（设置/钱包/银行）确实会持续移除，仍等离开后再写。
+     */
+    fun isLearnedOnly(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank() || packageName !in learned) return false
+        return PROTECTED_PREFIXES.none { packageName.startsWith(it) }
+    }
+
     /** 自动学会的场景（[com.ltt.gkd.service.LearnedScenes] 写入）。 */
     @Volatile
     var learned: Set<String> = emptySet()
