@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小狐</string>
+    <string name="title_rule_list">规则管理</string>
+    <string name="title_app_list">应用列表</string>
+    <string name="title_rule_edit">规则编辑</string>
+    <string name="title_log_viewer">日志查看</string>
+    <string name="title_app_launch">应用打开记录</string>
+    <string name="title_settings">设置</string>
+
+    <string name="accessibility_service_label">小狐 - 广告自动跳过</string>
+    <string name="notification_listener_label">小狐 - 通知管理</string>
+    <string name="title_notification_manager">过滤详情</string>
+    <string name="title_notification_record">拦截记录</string>
+    <string name="accessibility_service_description">
+        监听应用窗口变化，自动点击开屏广告和插屏广告的"跳过""关闭"按钮。
+        本服务仅在本地运行，不上传任何用户数据。
+    </string>
+
+    <string name="status_service_off">无障碍服务未开启</string>
+    <string name="status_service_on">无障碍服务运行中</string>
+    <string name="action_open_accessibility">开启无障碍服务</string>
+    <string name="action_open_rules">管理规则</string>
+    <string name="action_open_apps">应用列表</string>
+    <string name="action_open_settings">设置</string>
+
+    <string name="stat_skip_count">本次已跳过：%1$d 次</string>
+    <string name="stat_total_count">累计已跳过：%1$d 次</string>
+    <string name="stat_reset">重置计数</string>
+
+    <string name="settings_ocr_title">OCR 兜底</string>
+    <string name="settings_ocr_summary">控件树找不到"跳过"文字时，使用截图 OCR 识别坐标点击</string>
+    <string name="settings_log_title">详细日志</string>
+    <string name="settings_log_summary">记录每次匹配与点击行为，便于排查规则问题</string>
+    <string name="settings_subscription_title">规则订阅</string>
+    <string name="settings_subscription_summary">从远程 URL 定期拉取规则更新</string>
+    <string name="settings_subscription_url">订阅 URL</string>
+    <string name="settings_subscription_interval">更新间隔（小时）</string>
+    <string name="settings_notification_title">跳过通知</string>
+    <string name="settings_notification_summary">每次自动跳过时弹出通知</string>
+    <string name="settings_hide_app_title">隐藏应用图标</string>
+    <string name="settings_hide_app_summary">从桌面隐藏图标（仍可通过设置进入）</string>
+
+    <string name="rule_app_name">应用名</string>
+    <string name="rule_pkg_name">包名</string>
+    <string name="rule_enabled">启用</string>
+    <string name="rule_actions">规则数</string>
+    <string name="rule_test">测试</string>
+    <string name="rule_import">导入</string>
+    <string name="rule_export">导出</string>
+
+    <string name="notification_channel_service">跳过服务</string>
+    <string name="notification_channel_skip_event">跳过事件</string>
+    <string name="notification_channel_watchdog">服务看门狗</string>
+    <string name="notification_skip_text">已自动跳过 %1$s 广告</string>
+    <string name="notification_skip_title">跳过成功</string>
+    <string name="notification_watchdog_title">小狐服务未运行</string>
+    <string name="notification_watchdog_text">广告自动跳过已失效，点击重新开启无障碍服务</string>
+    <!-- §10.6 P1-2：看门狗通知一键恢复按钮文案（已授权 WRITE_SECURE_SETTINGS 时显示） -->
+    <string name="notification_fix_action">一键恢复</string>
+    <string name="notification_notif_watchdog_title">小狐通知监听已断开</string>
+    <string name="notification_notif_watchdog_text">通知过滤已失效，点击重新开启通知使用权</string>
+    <!-- P0：监听健康告警（含原因码与尝试次数，点击进健康页，附“立即重绑”按钮） -->
+    <string name="listener_alert_title">小狐通知监听已断开</string>
+    <string name="listener_alert_text">原因：%1$s；已尝试重绑 %2$d 次。点击查看服务健康或立即重绑。</string>
+    <string name="listener_alert_action">立即重绑</string>
+    <string name="listener_disabled_title">通知监听未授权</string>
+    <string name="listener_disabled_text">系统未启用小狐的通知使用权，通知过滤无法工作。点击前往授权。</string>
+    <string name="listener_health_title">服务健康</string>
+    <string name="listener_health_status_on">监听正常</string>
+    <string name="listener_health_status_off">监听已断开</string>
+    <string name="listener_health_status_disabled">未授权通知使用权</string>
+    <string name="listener_health_rebind">立即重绑</string>
+    <string name="listener_health_recheck">重新检测</string>
+    <string name="listener_health_settings">打开通知使用权设置</string>
+    <string name="listener_health_last_connected">最近连接：%1$s</string>
+    <string name="listener_health_disconnect_count">累计断开：%1$d 次</string>
+    <string name="listener_health_last_reason">最近原因：%1$s</string>
+    <string name="listener_health_attempts">重绑尝试：%1$d 次（%2$s）</string>
+    <string name="listener_health_last_delivery">最近通知：%1$s</string>
+    <string name="listener_health_self_check">后台限制自检结果</string>
+    <string name="listener_health_check_ok">正常</string>
+    <string name="listener_health_check_warn">需处理</string>
+    <string name="listener_health_check_unknown">需手动确认</string>
+
+    <!-- 前台常驻通知（无障碍服务保活用，低重要性静默） -->
+    <string name="notification_foreground_title">小狐运行中</string>
+    <string name="notification_foreground_text">广告自动跳过服务正在监听应用窗口</string>
+    <!-- 前台通知个性化文案池（2026-10-15 二改：小狐人设 → 经典国产动漫金句轮播）：
+         选曲范围 1990–2010 国产动漫，共 10 句，服务运行期间每 30 分钟随机轮换一条，
+         弱化"正在监听"的技术感；"监听"原文案保留为首日默认值 -->
+    <string-array name="foreground_text_variants">
+        <!-- 《海尔兄弟》1995 -->
+        <item>打雷要下雨，雷欧~下雨要打伞，雷欧~</item>
+        <!-- 《大头儿子和小头爸爸》1995 -->
+        <item>大头大头，下雨不愁，人家有伞，我有大头~</item>
+        <!-- 《西游记》1999 -->
+        <item>猴哥！猴哥！你真了不得~</item>
+        <!-- 《蓝猫淘气三千问》1999 -->
+        <item>星星眨着眼，月儿画问号~</item>
+        <!-- 《哪吒传奇》2003 -->
+        <item>是他就是他，我们的朋友小哪吒！</item>
+        <!-- 《西游记》2003 -->
+        <item>白龙马，蹄朝西，驮着唐三藏跟着仨徒弟~</item>
+        <!-- 《喜羊羊与灰太狼》2005 -->
+        <item>我一定会回来的！</item>
+        <!-- 《虹猫蓝兔七侠传》2006 -->
+        <item>七剑合璧，所向披靡！</item>
+        <!-- 《小鲤鱼历险记》2007 -->
+        <item>我心如铁，坚不可摧！</item>
+        <!-- 《宝莲灯》1999 -->
+        <item>爱就一个字，我只说一次~</item>
+    </string-array>
+    <!-- 开机保活服务前台通知（§10.6 P0-2：重启后无障碍未恢复的空窗期短暂存在，恢复后自动退场） -->
+    <string name="keepalive_foreground_title">小狐正在恢复服务</string>
+    <string name="keepalive_foreground_text">等待无障碍服务恢复，恢复后本通知自动消失</string>
+
+    <!-- 应用列表/白名单 -->
+    <string name="app_list_all">全部</string>
+    <string name="app_list_whitelisted">已白名单</string>
+    <string name="app_list_unwhitelisted">待跳过</string>
+    <string name="app_list_whitelist_hint">开启=不对该应用执行跳广告（系统应用默认开启）</string>
+    <string name="app_list_total">共 %1$d 个应用</string>
+    <string name="app_list_whitelist_reset">重置白名单</string>
+</resources>
